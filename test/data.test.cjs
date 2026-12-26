@@ -1,0 +1,202 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { parseAppInfo, parsePackageInfo } = require('../src/main/appinfo.cjs');
+const files = require('../src/main/steam-files.cjs');
+const { loadLocalLibrary, loadRemoteLibrary, lookupApp } = require('../src/main/library.cjs');
+const { ImageStore, coverUrls } = require('../src/main/images.cjs');
+const { parseBadgePage, fetchBadges } = require('../src/main/cards.cjs');
+const { Store } = require('../src/main/settings.cjs');
+const { app, shard, legacy, packages, badgePage } = require('./helpers.cjs');
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'shb-'));
+const APPS = [app(10, 'Game', 'game'), app(20, 'Sound Tool', 'Application'), app(30, 'Extra', 'DLC')];
+
+test('appinfo: every known layout yields names and types', () => {
+  for (const file of [shard(APPS), legacy(39, APPS), legacy(40, APPS), legacy(41, APPS)]) {
+    const out = parseAppInfo(file);
+    assert.deepEqual([...out].map(([id, i]) => [id, i.name, i.type]), [[10, 'Game', 'game'], [20, 'Sound Tool', 'application'], [30, 'Extra', 'dlc']]);
+  }
+});
+test('appinfo: hashed image paths are kept', () => {
+  const hash = 'a'.repeat(40), out = parseAppInfo(shard([app(5, 'New', 'game', { header_image: { english: hash + '/header.jpg' }, library_assets_full: { library_capsule: { image: { english: hash + '/library_capsule.jpg' } } } })]));
+  assert.equal(out.get(5).assets.portrait, hash + '/library_capsule.jpg');
+  assert.equal(out.get(5).assets.header, hash + '/header.jpg');
+});
+test('appinfo: damaged or unknown files never throw', () => {
+  const good = shard(APPS);
+  for (let cut = 0; cut < good.length; cut += 13) parseAppInfo(good.subarray(0, cut));
+  for (let i = 0; i < good.length; i += 7) { const bad = Buffer.from(good); bad[i] ^= 0xff; parseAppInfo(bad); }
+  assert.equal(parseAppInfo(Buffer.from('nonsense nonsense')).size, 0);
+});
+test('packageinfo: maps packages to apps', () => {
+  assert.deepEqual([...parsePackageInfo(packages([[1, [10, 20]], [2, [30]]]))], [[1, [10, 20]], [2, [30]]]);
+  assert.equal(parsePackageInfo(packages([[1, [10]]]).subarray(0, 40)).size, 0);
+});
+test('vdf text and licenses', () => {
+  assert.equal(files.parseVdf('"Users"\n{\n "1" { "PersonaName" "a \\"b\\"" } // note\n}').users['1'].personaname, 'a "b"');
+  const license = (pkg, owner) => { const body = Buffer.from([0x08, pkg, 0x60, owner]); return Buffer.concat([Buffer.from([0x12, body.length]), body]); };
+  const plain = Buffer.concat([license(1, 9), license(2, 8), Buffer.alloc(4)]);
+  const masked = files.unmaskLicenses(Buffer.concat([plain, Buffer.alloc(4)]), 12345); // XOR mask: applying it twice restores the input
+  assert.equal(masked.length, plain.length);
+  assert.deepEqual(files.unmaskLicenses(Buffer.concat([masked, Buffer.alloc(4)]), 12345), plain);
+  assert.deepEqual(files.parseLicenses(plain.subarray(0, plain.length - 4)), [{ packageId: 1, ownerId: 9 }, { packageId: 2, ownerId: 8 }]);
+});
+
+const library = overrides => loadLocalLibrary({
+  root: '', account: { accountId: 9 },
+  files: { localLicenses: async () => [{ packageId: 1, ownerId: 9 }, { packageId: 2, ownerId: 8 }], installedApps: async () => new Map([[10, 'Game'], [77, 'Unknown']]), localPlaytimes: async () => new Map([[10, 90]]) },
+  appinfo: { loadAppInfo: async () => parseAppInfo(shard([...APPS, app(40, 'Borrowed', 'game'), app(50, 'Not mine', 'game')])), loadPackageInfo: async () => new Map([[1, [10, 20, 30, 60]], [2, [40]]]) },
+  client: { owned: async (_r, ids) => ids.filter(id => [10, 20, 30, 40, 60].includes(id)) },
+  fetchStore: async ids => new Map(ids.filter(id => id === 60).map(id => [id, { name: 'Never opened', type: 'game', assets: {} }])), ...overrides
+});
+test('local library: games and software, installed or not, with honest ownership', async () => {
+  const { items, coverage } = await library();
+  const by = Object.fromEntries(items.map(i => [i.id, i]));
+  assert.equal(coverage, 'full');
+  assert.deepEqual([by[10].access, by[10].installed, by[10].minutes], ['owned', true, 90]);
+  assert.equal(by[20].kind, 'software');
+  assert.equal(by[30], undefined, 'DLC cannot run');
+  assert.equal(by[40].access, 'shared');
+  assert.equal(by[50], undefined, 'known to the client but not owned');
+  assert.equal(by[60].name, 'Never opened');
+  assert.equal(by[77].access, 'unverified');
+});
+test('local library: without proof only installed apps are listed, as unverified', async () => {
+  const base = { installedApps: async () => new Map([[10, 'Game']]), localPlaytimes: async () => new Map(), localLicenses: async () => [] };
+  const { items, coverage } = await library({ files: base, client: { owned: async () => null } });
+  assert.equal(coverage, 'installed');
+  assert.deepEqual(items.map(i => [i.id, i.access]), [[10, 'unverified']]);
+});
+test('local library: licenses alone are not proof of ownership', async () => {
+  const { items, coverage } = await library({ client: { owned: async () => null } });
+  assert.equal(coverage, 'installed');
+  assert.ok(items.length > 2 && items.every(i => i.access === 'unverified'));
+});
+test('remote library: software is kept and tokens are requested for missing apps', async () => {
+  let tokens;
+  const user = { steamID: 'x', picsCache: { apps: { 10: APPS[0] } }, getOwnedApps: f => (f?.excludeShared ? [10] : [10, 20]), getProductInfo: async (_a, _p, incl) => { tokens = incl; return { apps: { 20: APPS[1] } }; }, getUserOwnedApps: async () => ({ apps: [{ appid: 10, playtime_forever: 5 }] }) };
+  const { items } = await loadRemoteLibrary({ user });
+  assert.equal(tokens, true);
+  assert.deepEqual(items.map(i => [i.name, i.kind, i.access, i.minutes]), [['Game', 'game', 'owned', 5], ['Sound Tool', 'software', 'shared', 0]]);
+});
+test('lookup rejects bad ids and reports unknown apps as null', async () => {
+  for (const bad of [0, -1, 1.5, 'x', 2 ** 40]) await assert.rejects(lookupApp(bad), { code: 'invalid_appid' });
+  assert.equal(await lookupApp(5, { fetch: async () => Response.json({ response: { store_items: [{ appid: 5, success: 15 }] } }) }), null);
+});
+
+const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+test('covers: falls through hosts and names, then store metadata, then caches', async () => {
+  const seen = [], hash = 'b'.repeat(40);
+  const store = new ImageStore({ dir: temp(), lookup: async () => ({ assets: { header: hash + '/header.jpg' } }), fetch: async url => { seen.push(url); return url.includes(hash) ? new Response(JPG) : new Response('no', { status: 404 }); } });
+  assert.equal((await store.get(1)).type, 'image/jpeg');
+  const count = seen.length;
+  await store.get(1);
+  assert.equal(seen.length, count, 'second read comes from disk');
+});
+test('covers: a missing image is asked for once, an outage is not remembered', async () => {
+  let calls = 0;
+  const gone = new ImageStore({ dir: temp(), fetch: async () => { calls++; return new Response('', { status: 404 }); } });
+  assert.equal(await gone.get(1), null);
+  const first = calls;
+  assert.equal(await gone.get(1), null);
+  assert.equal(calls, first);
+  let online = false;
+  const flaky = new ImageStore({ dir: temp(), fetch: async () => { if (!online) throw Error('offline'); return new Response(JPG); } });
+  assert.equal(await flaky.get(2), null);
+  online = true;
+  assert.ok(await flaky.get(2));
+});
+test('covers: HTML served as an image and odd paths are refused', async () => {
+  const store = new ImageStore({ dir: temp(), fetch: async () => new Response('<html>') });
+  assert.equal(await store.get(3), null);
+  assert.ok(coverUrls(1, { portrait: '../../x.jpg', header: 'http://evil/a.jpg' }).every(u => !u.includes('evil') && !u.includes('..')));
+});
+test('covers: at most six downloads run at once', async () => {
+  let now = 0, peak = 0;
+  const store = new ImageStore({ dir: temp(), fetch: async () => { peak = Math.max(peak, ++now); await new Promise(r => setTimeout(r, 2)); now--; return new Response(JPG); } });
+  await Promise.all(Array.from({ length: 40 }, (_, i) => store.get(i + 1)));
+  assert.equal(peak, 6);
+});
+
+test('badges: drops, set progress and playtime are read, plain badges are ignored', () => {
+  const { games, pages, signedIn } = parseBadgePage(badgePage([{ id: 10, name: 'A &amp; B', text: '3 card drops remaining', hours: '1,204.5' }, { id: 20, name: 'Done', text: 'No card drops remaining' }, { id: 30, name: 'One', text: '1 card drop remaining' }, { id: 40, name: 'Event', text: '' }], { pages: 4 }));
+  assert.deepEqual([signedIn, pages], [true, 4]);
+  assert.deepEqual(games, [{ id: 10, name: 'A & B', remaining: 3, collected: 2, total: 6, hours: 1204.5 }, { id: 20, name: 'Done', remaining: 0, collected: 2, total: 6, hours: 1.5 }, { id: 30, name: 'One', remaining: 1, collected: 2, total: 6, hours: 1.5 }]);
+});
+test('badges: all pages are read; sign-in pages and limits are errors, not zero cards', async () => {
+  const asked = [], opts = fetch => ({ steamId: '1', cookies: ['steamLoginSecure=x; Path=/'], wait: async () => {}, fetch });
+  const games = await fetchBadges(opts(async (url, { headers }) => { asked.push(url); assert.match(headers.cookie, /^steamLoginSecure=x; Steam_Language=english$/); return new Response(badgePage([{ id: asked.length, name: 'G', text: '1 card drop remaining' }], { pages: 3 })); }));
+  assert.equal(games.length, 3);
+  assert.ok(asked.every(u => u.startsWith('https://steamcommunity.com/')));
+  await assert.rejects(fetchBadges(opts(async () => new Response(badgePage([], { signedIn: false })))), { code: 'cards_login' });
+  await assert.rejects(fetchBadges(opts(async () => new Response(badgePage([{ id: 7, name: 'G', text: '1 card drop remaining' }]).replace('class="badge_row is_link"', 'class="new badge_row"')))), { code: 'cards_fetch' }, 'an unreadable page is an error, not an empty list');
+  const moved = to => async url => (url.includes('/profiles/') ? new Response(null, { status: 302, headers: { location: to(url) } }) : new Response(badgePage([{ id: 7, name: 'G', text: '1 card drop remaining' }])));
+  // Real Steam answer for accounts with a custom URL.
+  assert.equal((await fetchBadges(opts(moved(u => u.replace(/profiles\/\d+/, 'id/somebody'))))).length, 1);
+  await assert.rejects(fetchBadges(opts(moved(() => 'https://steamcommunity.com/login/home/?goto=x'))), { code: 'cards_login' });
+  await assert.rejects(fetchBadges(opts(moved(() => 'https://example.com/id/x'))), { code: 'cards_login' }, 'cookies never leave Steam');
+  await assert.rejects(fetchBadges(opts(async () => new Response('', { status: 429 }))), { code: 'rate_limited' });
+  await assert.rejects(fetchBadges(opts(async () => { throw Error(); })), { code: 'network' });
+});
+
+const ID = '76561198000000001', game = n => ({ id: n, name: 'G' + n });
+test('lists: three per account, 32 games each, kept across restarts', () => {
+  const file = path.join(temp(), 's.json'), store = new Store(file);
+  const a = store.saveList(ID, { name: ' First ', games: Array.from({ length: 32 }, (_, i) => game(i + 1)) });
+  assert.throws(() => store.saveList(ID, { name: 'Big', games: Array.from({ length: 33 }, (_, i) => game(i + 1)) }), { code: 'too_many' });
+  assert.throws(() => store.saveList(ID, { name: ' ', games: [game(1)] }), { code: 'list_name' });
+  assert.throws(() => store.saveList(ID, { name: 'x', games: [] }), { code: 'list_empty' });
+  store.saveList(ID, { name: 'B', games: [game(1)] }); store.saveList(ID, { name: 'C', games: [game(1)] });
+  assert.throws(() => store.saveList(ID, { name: 'D', games: [game(1)] }), { code: 'list_limit' });
+  store.saveList(ID, { id: a.id, name: 'Renamed' });
+  const again = new Store(file).lists(ID);
+  assert.deepEqual(again.map(l => [l.name, l.games.length]), [['Renamed', 32], ['B', 1], ['C', 1]]);
+  store.deleteList(ID, a.id);
+  assert.equal(new Store(file).lists(ID).length, 2);
+  assert.deepEqual(store.lists('76561198000000002'), []);
+});
+test('settings: bad values are refused, damaged files fall back, old lists import once', () => {
+  const file = path.join(temp(), 's.json');
+  fs.writeFileSync(file, '{broken');
+  const store = new Store(file);
+  assert.equal(store.settings.theme, 'midnight');
+  assert.throws(() => store.set({ theme: 'x' })); assert.throws(() => store.set({ constructor: 1 }));
+  store.set({ riskAccepted: true });
+  assert.equal(new Store(file).settings.riskAccepted, true);
+  store.importLegacy({ [ID]: [{ name: 'Old', games: [game(1)] }, { name: '', games: [] }], bad: [] });
+  assert.deepEqual(store.lists(ID).map(l => l.name), ['Old']);
+  assert.equal(new Store(file).data.migrated, true);
+});
+
+test('themes: every one is complete and readable', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../src/renderer/css/themes.css'), 'utf8');
+  const backgrounds = fs.readFileSync(path.join(__dirname, '../src/main/app.cjs'), 'utf8').match(/BACKGROUNDS = (.*);/)[1];
+  const blocks = [...css.matchAll(/\[data-theme="(\w+)"\] \{([^}]*)\}/g)];
+  const light = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const store = new Store(path.join(temp(), 's.json'));
+  assert.equal(blocks.length, 14);
+  for (const [, name, body] of blocks) {
+    const c = Object.fromEntries([...body.matchAll(/--([\w-]+): (#\w{6});/g)].map(m => [m[1], m[2]]));
+    store.set({ theme: name });
+    assert.ok(backgrounds.includes(`${name}: '${c.frame}'`), name + ' window colour');
+    for (const [a, b, min] of [['text', 'panel', 7], ['text', 'raised', 7], ['muted', 'panel', 4.5], ['muted', 'frame', 4.5], ['on-accent', 'accent', 4.5], ['accent', 'panel', 3], ['bad', 'panel', 4.5], ['ok', 'panel', 3]]) assert.ok(ratio(c[a], c[b]) >= min, `${name} ${a} on ${b}: ${ratio(c[a], c[b]).toFixed(2)}`);
+  }
+});
+test('translations: nine languages, same keys, same placeholders, same guide', async () => {
+  const dir = path.join(__dirname, '../src/renderer/js/i18n'), load = async l => (await import('file://' + path.join(dir, l).replaceAll('\\', '/'))).default;
+  const names = fs.readdirSync(dir), en = await load('en.js'), holes = s => (s.match(/\{\w+\}/g) || []).sort().join();
+  assert.equal(names.length, 9);
+  for (const name of names) {
+    const other = await load(name);
+    for (const part of ['ui', 'events', 'errors']) {
+      assert.deepEqual(Object.keys(other[part]).sort(), Object.keys(en[part]).sort(), name);
+      for (const key of Object.keys(en[part])) assert.equal(holes(other[part][key]), holes(en[part][key]), name + ' ' + key);
+    }
+    for (const part of ['steps', 'tips', 'rules']) assert.equal(other.guide[part].flat().filter(Boolean).length, en.guide[part].flat().length, name + ' ' + part);
+    assert.ok(other.guide.title);
+  }
+  // Every error code the main process can raise has a text.
+  const main = path.join(__dirname, '../src/main'), source = fs.readdirSync(main).map(f => fs.readFileSync(path.join(main, f), 'utf8')).join('\n');
+  for (const [, code] of source.matchAll(/(?:AppError|fail|settle|lost)\('(\w+)'/g)) assert.ok(en.errors[code], 'missing text for ' + code);
+});

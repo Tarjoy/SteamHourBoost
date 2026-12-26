@@ -1,0 +1,37 @@
+{
+  "name": "steam-hourboost",
+  "productName": "SteamHourBoost",
+  "version": "1.1.0",
+  "description": "Steam library, session and trading card manager for Windows",
+  "main": "src/main/main.cjs",
+  "license": "MIT",
+  "private": true,
+  "author": "Tarjoy",
+  "repository": { "type": "git", "url": "git+https://github.com/Tarjoy/SteamHourBoost.git" },
+  "dependencies": {
+    "koffi": "^3.5.1",
+    "qrcode": "^1.5.4",
+    "steam-session": "^1.9.4",
+    "steam-user": "^5.3.0",
+    "steamworks.js": "^0.4.0"
+  },
+  "devDependencies": {
+    "@electron/fuses": "^2.1.3",
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2"
+  },
+  "overrides": {
+    "adm-zip": "^0.6.1",
+    "protobufjs": "^7.6.6"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "test:ui": "electron test/ui/run.cjs",
+    "icons": "electron scripts/make-icons.cjs",
+    "package": "node scripts/package.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

@@ -1,0 +1,169 @@
+'use strict';
+/**
+ * Drives the real window against a stand-in Steam: no account, no Steam and no running games are needed.
+ * Screenshots go to test/ui/shots. Run with: npm run test:ui
+ */
+const { app, dialog } = require('electron');
+dialog.showErrorBox = (title, text) => { console.error('FAIL', title, text); process.exit(1); }; // report here, not in a window
+const { EventEmitter } = require('node:events');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const QRCode = require('qrcode');
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'shb-ui-')), shots = path.join(__dirname, 'shots');
+app.commandLine.appendSwitch('user-data-dir', profile);
+app.setPath('userData', profile);
+// Kept off screen, so a run does not get in the way of whoever is using the PC.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.on('browser-window-created', (_event, w) => { w.show = () => { w.setPosition(-4000, 0); w.showInactive(); }; });
+fs.rmSync(shots, { recursive: true, force: true });
+fs.mkdirSync(shots, { recursive: true });
+const finish = code => { clearTimeout(limit); app.exit(code); };
+const limit = setTimeout(() => { console.error('FAIL timed out'); finish(1); }, 90000);
+process.on('unhandledRejection', error => { console.error('FAIL', error); finish(1); });
+
+const { Store } = require('../../src/main/settings.cjs');
+const { AppError } = require('../../src/main/errors.cjs');
+const ID = '76561198000000001';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const real = [[400, 'Portal'], [620, 'Portal 2'], [440, 'Team Fortress 2'], [570, 'Dota 2'], [730, 'Counter-Strike 2'], [550, 'Left 4 Dead 2'], [220, 'Half-Life 2'], [105600, 'Terraria'], [413150, 'Stardew Valley'], [367520, 'Hollow Knight'], [292030, 'The Witcher 3: Wild Hunt'], [1145360, 'Hades'], [504230, 'Celeste'], [391540, 'Undertale'], [268910, 'Cuphead'], [252490, 'Rust'], [294100, 'RimWorld'], [427520, 'Factorio'], [588650, 'Dead Cells'], [646570, 'Slay the Spire'], [262060, 'Darkest Dungeon'], [236850, 'Europa Universalis IV'], [289070, 'Civilization VI'], [1086940, "Baldur's Gate 3"]];
+const items = [...real.map(([id, name], i) => ({ id, name, kind: 'game', access: i === 5 ? 'shared' : 'owned', installed: i % 3 === 0, minutes: (i * 997) % 5000 })),
+  { id: 629520, name: 'Soundpad', kind: 'software', access: 'owned', installed: false, minutes: 312 }, { id: 431960, name: 'Wallpaper Engine', kind: 'software', access: 'owned', installed: true, minutes: 90 },
+  { id: 3999999001, name: 'Şöhretli İsimsiz Oyun', kind: 'game', access: 'unverified', installed: true, minutes: 0 },
+  ...Array.from({ length: 2000 }, (_, i) => ({ id: 3900000000 + i, name: 'Library filler ' + (i + 1), kind: 'game', access: 'owned', installed: false, minutes: 0 }))];
+
+class Link extends EventEmitter {
+  constructor(mode) { super(); this.mode = mode; }
+  async connect() {
+    if (this.mode === 'local') { if (Link.localError) throw new AppError(Link.localError); this.ready(); return; }
+    Link.last = this; this.emit('qr', await QRCode.toDataURL('https://s.team/q/1/example', { width: 480, margin: 1 }));
+  }
+  ready() { this.emit('account', { steamId: ID, name: 'Demo' }); this.emit('library', { items, coverage: 'full' }); }
+  async refresh() { this.emit('library', { items, coverage: 'full' }); }
+  async play() {} async stopPlaying() {} setVisible(v) { this.visible = v; } close() {}
+  async badges() { return real.slice(0, 14).map(([id, name], i) => ({ id, name, remaining: Link.drops?.[id] ?? [3, 1, 0, 5, 2, 0, 4][i % 7], collected: i % 5, total: 5 + (i % 6), hours: i * 1.7 })); }
+}
+const store = new Store(path.join(profile, 'settings.json'));
+store.set({ autoConnect: false, language: 'en' });
+let persona = 7;
+const client = { status: async () => ({ alive: true, accountId: Number(BigInt(ID) - 76561197960265728n), persona, runningApp: 0 }), close() {} };
+
+require('../../src/main/app.cjs').boot({
+  store, client, controller: { makeLocal: () => new Link('local'), makeQr: () => new Link('qr'), setClientHidden: async () => { persona = 7; }, fetchAvatar: async () => null, runLog: { mark: async () => {}, read: async () => new Map(items.slice(0, 40).map(i => [i.id, i.id !== Link.dropped])) } },
+  ready: async ({ controller, window: win }) => {
+    const errors = [];
+    win.webContents.on('console-message', e => { if (e.level === 'error' && !e.message.includes('404')) errors.push(e.message); });
+    const js = code => win.webContents.executeJavaScript(`(async()=>{const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],button=t=>$$('button').filter(b=>b.offsetParent&&b.textContent.trim().startsWith(t)).at(-1);${code}})()`);
+    const until = async (code, what) => { for (let i = 0; i < 60; i++) { if (await js('return Boolean(' + code + ')')) return; await wait(50); } throw Error('Never happened: ' + what); };
+    const shot = async name => { await wait(260); fs.writeFileSync(path.join(shots, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
+    const click = async (text, scope = '') => { assert.ok(await js(`const b=${scope ? `$$('${scope} button').find(b=>b.textContent.trim().startsWith(${JSON.stringify(text)}))` : `button(${JSON.stringify(text)})`};if(!b||b.disabled)return false;b.click();return true`), 'no button: ' + text); await wait(60); };
+    const type = async text => { await js(`const i=$('.field input');i.value=${JSON.stringify(text)};i.dispatchEvent(new Event('input'))`); await wait(120); };
+    const names = () => js(`return $$('.tile b').map(n=>n.textContent)`);
+    let done = 0;
+    const step = async (name, run) => { try { await run(); done++; console.log('ok   ' + name); } catch (error) { console.log('FAIL ' + name + '\n     ' + error.message); await shot('fail-' + name.replace(/\W+/g, '-')); process.exitCode = 1; } };
+
+    await until(`$('.connect')`, 'connect page'); await until(`!$('#splash')`, 'splash leaves');
+    await step('nothing claims to be connected before connecting', async () => { assert.equal(await js(`return $('#status-text').textContent`), 'Not connected'); assert.equal(await js(`return $$('.tile').length`), 0); await shot('01-connect'); });
+    await step('a failed local connection explains itself and can be retried', async () => {
+      Link.localError = 'steam_not_running'; await click('Use local Steam'); await until(`$('.failure')`, 'error');
+      await shot('02-error'); Link.localError = null; await click('Try again'); await until(`$('.home.idle .vacant')`, 'home'); await shot('03-home-empty');
+      await click('Library', '#nav'); await until(`$('.tile')`, 'library');
+    });
+    await step('library draws only visible rows and shows covers or named plates', async () => {
+      await wait(2500); const count = await js(`return $$('.tile').length`); assert.ok(count > 5 && count < 80, String(count));
+      assert.equal(await js(`return $$('img').filter(i=>!i.hidden&&!i.naturalWidth).length`), 0, 'broken image visible'); await shot('03-library');
+    });
+    await step('search: name, accents, AppID', async () => {
+      await type('portal'); assert.deepEqual(await names(), ['Portal', 'Portal 2']);
+      await type('sohretli isimsiz'); assert.deepEqual(await names(), ['Şöhretli İsimsiz Oyun']); await shot('04-missing-cover');
+      await type('413150'); assert.deepEqual(await names(), ['Stardew Valley']);
+      await type('soundpad'); assert.deepEqual(await names(), ['Soundpad']);
+      await type('zzzz'); assert.ok(await js(`return Boolean($('.empty h2'))`)); await type(''); assert.ok((await names()).length > 5, 'library comes back');
+    });
+    await step('filters', async () => {
+      await click('Software', '.tabs'); assert.deepEqual(await names(), ['Soundpad', 'Wallpaper Engine'].filter(Boolean));
+      await click('Installed', '.tabs'); assert.equal((await names()).length, 10); await click('All', '.tabs');
+    });
+    await step('selection stops at 32', async () => {
+      controller.select(items.slice(0, 24).map(i => i.id)); await wait(100);
+      assert.equal(await js(`return $$('.slot.filled').length`), 24);
+      assert.throws(() => controller.select(items.slice(30, 63).map(i => i.id)));
+    });
+    await step('lists: create, rename, three at most', async () => {
+      await click('HourBoost', '#nav');
+      for (const name of ['Evening', 'Weekend', 'Third']) { await js(`$('.newlist').click()`); await js(`const i=$('#modal input');i.value='${name}'`); await click('Save', '#modal'); await until(`$$('.list').some(l=>l.textContent.includes('${name}'))`, 'list ' + name); }
+      assert.equal(await js(`return $$('.newlist').length`), 0);
+      await js(`$('.list .iconbtn').click()`); await js(`$('#modal input').value='Late evening'`); await shot('05-dialog'); await click('Save', '#modal'); await until(`$('.list b').textContent==='Late evening'`, 'rename');
+      await wait(1500); await shot('06-boost');
+    });
+    await step('risk notice: asks once, then never again', async () => {
+      await click('Start', '#dock-actions'); await until(`$('#modal').open`, 'risk dialog'); await shot('07-risk');
+      await js(`$('#modal .check').click();$('#modal .primary').click()`); await until(`$('.dock.running')`, 'running');
+      await until("$('#modal').open&&$('#modal').textContent.includes('No green')", 'note about grey games'); await shot('08-green-note'); await click('Got it', '#modal'); await until("!$('#modal').open", 'note closes'); await wait(60); assert.equal(store.settings.greenNote, true); await shot('08-running');
+      await click('Home', '#nav'); await until("$('.home.running .live.active')", 'home shows running games');
+      assert.equal(await js("return $$('.playing .live.active').length"), 24); assert.equal(await js("return $$('.seat').length"), 24); assert.match(await js("return $('.home .hint').textContent"), /24 of 24/); await shot('16-home-running');
+      Link.dropped = items[0].id; await until("$('.playing .live.wait')", 'a game Steam dropped is not shown as running'); Link.dropped = 0; await until("!$('.playing .live.wait')", 'and comes back');
+      const node = await js("window.kept=$('.wheel');return true"); await controller.updateSettings({ stopAfter: 60 }); await wait(700); assert.ok(node && await js("return window.kept===$('.wheel')&&$('.figures').textContent.includes('Stops at')"), 'the wheel is not rebuilt by unrelated changes'); await controller.updateSettings({ stopAfter: 0 });
+      await click('Pause', '#dock-actions'); await until(`$('.dock.paused')`, 'paused'); await click('Stop', '#dock-actions'); await until(`$('.dock.idle')`, 'idle');
+      await click('Start', '#dock-actions'); await until(`$('.dock.running')`, 'running'); await wait(200); assert.equal(await js(`return $('#modal').open`), false, 'neither notice comes back'); await click('Stop', '#dock-actions');
+    });
+    await step('visibility control', async () => { await js(`$('#dock-eye').click()`); await until(`!$('#popover').hidden`, 'popover'); await shot('09-visibility'); await js(`$$('#popover .choice')[1].click()`); await wait(100); assert.equal(store.settings.visibility, 'hidden'); await js(`$('#dock-eye').click()`); });
+    await step('cards explain why QR is needed, then QR works end to end', async () => {
+      await click('CardBoost', '#nav'); await shot('10-cards-local'); await js(`$('.empty .primary').click()`);
+      await click('Library', '#nav'); await until(`$('.code img')`, 'QR code'); await shot('11-qr');
+      Link.last.emit('scanned'); await until(`!$('.code img')`, 'confirm step'); await shot('12-qr-confirm');
+      Link.last.emit('failed', 'qr_expired'); await until(`$('.failure')`, 'expired message'); await shot('13-qr-expired');
+      await js(`$$('.method button')[1].click()`); await until(`$('.code img')`, 'new QR code');
+      Link.last.emit('signedIn', 'SECRET'); Link.last.ready(); await until(`$('.tile')`, 'library');
+      assert.ok(!(await js(`return document.documentElement.outerHTML`)).includes('SECRET'));
+    });
+    await step('card table: sort, priority, run, drop', async () => {
+      await click('CardBoost', '#nav'); await until(`$$('.table .tr').length>5`, 'rows'); await js(`$$('.table .star')[2].click()`); await wait(1200); await shot('14-cards');
+      await js(`$('.view > .toolbar:last-child .primary').click()`); await until(`$('.dock.running')`, 'running');
+      const id = controller.cards.current[0]; Link.drops = { [id]: 0 }; await controller.refreshCards(); await until(`$('.dock.idle')`, 'stops after last drop'); await shot('15-cards-done');
+    });
+    await step('all themes', async () => {
+      await js(`$('#settings-button').click()`);
+      for (const theme of ['rose', 'amoled', 'ocean', 'amethyst', 'light', 'crimson', 'forest', 'sunset', 'arctic', 'carbon', 'neon', 'mocha', 'sakura', 'midnight']) { await controller.updateSettings({ theme }); await shot('20-theme-' + theme); }
+      await click('Library', '#nav'); for (const theme of ['sunset', 'neon', 'forest', 'sakura']) { await controller.updateSettings({ theme }); await shot('22-library-' + theme); } await controller.updateSettings({ theme: 'light' }); await shot('21-light-library'); await click('CardBoost', '#nav'); await shot('21-light-cards'); await click('HourBoost', '#nav'); await shot('21-light-boost');
+      await controller.updateSettings({ theme: 'midnight' });
+    });
+    const owned = items.filter(i => i.access !== 'unverified');
+    await step('home: wheel with 1, 6, 12 and 32 games, idle and running, in dark and light', async () => {
+      await click('Home', '#nav');
+      for (const [n, theme] of [[1, 'midnight'], [6, 'midnight'], [12, 'ocean'], [32, 'midnight'], [6, 'light']]) {
+        await controller.updateSettings({ theme }); controller.select(owned.slice(0, n).map(i => i.id)); await wait(400); await shot(`17-home-idle-${n}-${theme}`);
+        await controller.start(owned.slice(0, n).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await wait(400);
+        const box = await js("const s=$('.stage').getBoundingClientRect();return $$('.seat .cover').every(c=>{const r=c.getBoundingClientRect();return r.left>=s.left-2&&r.right<=s.right+2&&r.top>=s.top-2&&r.bottom<=s.bottom+2})"); assert.ok(box, n + ' covers stay inside');
+        await shot(`18-home-${n}-${theme}`); await controller.stop();
+      }
+      await controller.updateSettings({ theme: 'midnight' });
+    });
+    await step('pictures for the READMEs', async () => {
+      const go = i => js(`$$('#nav button')[${i}].click()`);
+      for (const language of ['en', 'tr']) {
+        await controller.updateSettings({ language, theme: 'midnight' }); controller.select(items.slice(0, 8).map(i => i.id)); await wait(3000);
+        await go(1); await wait(500); await shot('doc-' + language + '-library'); await go(3); await wait(300); await shot('doc-' + language + '-cards');
+        await controller.start(items.slice(0, 8).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await go(0); await wait(700); await shot('doc-' + language + '-home');
+        await go(2); await wait(400); await shot('doc-' + language + '-hourboost'); await controller.stop(); await js(`$('#settings-button').click()`); await wait(300); await shot('doc-' + language + '-themes');
+      }
+      await controller.updateSettings({ language: 'en' }); await click('Home', '#nav');
+    });
+    await step('no language overflows the smallest window', async () => {
+      win.setSize(980, 640); await wait(200);
+      const bad = [];
+      for (const language of ['tr', 'en', 'de', 'fr', 'es', 'pt', 'ru', 'zh', 'ja']) {
+        await controller.updateSettings({ language });
+        for (let i = 0; i < 6; i++) {
+          await js(i < 5 ? `$$('#nav button')[${i}].click()` : `$('#settings-button').click()`); await wait(40);
+          const over = await js(`const out=[];if(document.documentElement.scrollWidth>innerWidth)out.push('page');for(const n of $$('button,.toolbar,.dock,.titlebar,.statusbar,.scroll,.tr,.opt,.list')){if(!n.offsetParent&&n.tagName!=='BUTTON')continue;const r=n.getBoundingClientRect();if(r.width&&(r.right>innerWidth+1||(n.matches('button:not(.tile,.choice,.theme,.account)')&&n.scrollWidth>n.clientWidth+2)||(n.matches('.toolbar,.scroll,.tr,.dock,.titlebar')&&n.scrollWidth>n.clientWidth+1)))out.push(n.className+':'+n.textContent.slice(0,30))}return out`);
+          if (over.length) bad.push(language + i + ' ' + over.join(' | '));
+          if (language === 'de' || language === 'ja' || language === 'tr') await shot(`30-${language}-${i}`);
+        }
+      }
+      assert.deepEqual(bad, []);
+    });
+    await step('no script errors', async () => assert.deepEqual(errors, []));
+    console.log(done + ' steps passed'); finish(process.exitCode || 0);
+  }
+});

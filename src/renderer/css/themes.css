@@ -1,0 +1,99 @@
+/* Every colour in the app comes from these tokens. --sky is the light behind the window frame. */
+:root, [data-theme="midnight"] {
+  color-scheme: dark;
+  --frame: #0d1122; --panel: #151a30; --raised: #232b4b; --well: #080b18; --line: #2d3760;
+  --text: #edf0fc; --muted: #9ba5cc; --accent: #ffd166; --on-accent: #2a1d00; --tint: #ffd16624;
+  --ok: #7be0ad; --warn: #ffb35c; --bad: #ff8d8d; --shade: #080b18d9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #3a4fb066, transparent 70%), radial-gradient(60% 110% at 95% 120%, #7a4a1e55, transparent 70%);
+}
+[data-theme="rose"] {
+  color-scheme: dark;
+  --frame: #1c0e16; --panel: #291520; --raised: #40202f; --well: #12080e; --line: #56303f;
+  --text: #ffeef4; --muted: #cb9fb0; --accent: #ff7ba3; --on-accent: #37030f; --tint: #ff7ba324;
+  --ok: #8fe0b2; --warn: #ffb86b; --bad: #ff9f85; --shade: #12080ed9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #a62f5e66, transparent 70%), radial-gradient(60% 110% at 95% 120%, #5a2a7a55, transparent 70%);
+}
+[data-theme="amoled"] {
+  color-scheme: dark;
+  --frame: #000000; --panel: #000000; --raised: #1b1b1b; --well: #0c0c0c; --line: #2f2f2f;
+  --text: #ffffff; --muted: #a3a3a3; --accent: #ffffff; --on-accent: #000000; --tint: #ffffff24;
+  --ok: #6fdc9c; --warn: #ffb454; --bad: #ff7b7b; --shade: #0c0c0cd9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #00000066, transparent 70%), radial-gradient(60% 110% at 95% 120%, #00000055, transparent 70%);
+}
+[data-theme="ocean"] {
+  color-scheme: dark;
+  --frame: #051820; --panel: #0a242e; --raised: #143a48; --well: #020f15; --line: #1d4f61;
+  --text: #e4f8fa; --muted: #88b6c1; --accent: #3fe0d0; --on-accent: #00231f; --tint: #3fe0d024;
+  --ok: #96e58f; --warn: #ffc56b; --bad: #ff978a; --shade: #020f15d9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #0b6c8666, transparent 70%), radial-gradient(60% 110% at 95% 120%, #0a4f4555, transparent 70%);
+}
+[data-theme="amethyst"] {
+  color-scheme: dark;
+  --frame: #150e24; --panel: #1f1634; --raised: #33254f; --well: #0c0717; --line: #463568;
+  --text: #f4edff; --muted: #b09ed0; --accent: #b98aff; --on-accent: #1c063d; --tint: #b98aff24;
+  --ok: #86e0b2; --warn: #ffb870; --bad: #ff93a4; --shade: #0c0717d9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #6a3bd066, transparent 70%), radial-gradient(60% 110% at 95% 120%, #a03a8c55, transparent 70%);
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --frame: #e6eaf2; --panel: #fbfcfe; --raised: #ffffff; --well: #d6dce8; --line: #ccd4e2;
+  --text: #151d2d; --muted: #525d74; --accent: #1b5ee0; --on-accent: #ffffff; --tint: #1b5ee01a;
+  --ok: #13743f; --warn: #985300; --bad: #bf2830; --shade: #151d2d4d;
+  --sky: radial-gradient(70% 120% at 12% -20%, #ffffff, transparent 70%), radial-gradient(60% 110% at 95% 120%, #c9d8f8, transparent 70%);
+}
+[data-theme="crimson"] {
+  color-scheme: dark;
+  --frame: #130709; --panel: #1e0c0f; --raised: #361519; --well: #0a0304; --line: #4d2126;
+  --text: #fff0ef; --muted: #c79a99; --accent: #ff5a5a; --on-accent: #2d0000; --tint: #ff5a5a24;
+  --ok: #86dba6; --warn: #ffb75e; --bad: #ffa07a; --shade: #0a0304d9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #8c142066, transparent 70%), radial-gradient(60% 110% at 95% 120%, #3a0a1055, transparent 70%);
+}
+[data-theme="forest"] {
+  color-scheme: dark;
+  --frame: #0a1610; --panel: #11211a; --raised: #1e3a2c; --well: #050d09; --line: #2a4f3d;
+  --text: #ecf8ef; --muted: #92b5a1; --accent: #8fe388; --on-accent: #062306; --tint: #8fe38824;
+  --ok: #8fe388; --warn: #ffc766; --bad: #ff9685; --shade: #050d09d9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #1f6b4266, transparent 70%), radial-gradient(60% 110% at 95% 120%, #5a5a1455, transparent 70%);
+}
+[data-theme="sunset"] {
+  color-scheme: dark;
+  --frame: #1d1020; --panel: #2a172c; --raised: #45263f; --well: #13091a; --line: #5c3551;
+  --text: #fff1ea; --muted: #cfa3ad; --accent: #ff9a5a; --on-accent: #331200; --tint: #ff9a5a24;
+  --ok: #96dfae; --warn: #ffcf6e; --bad: #ff8896; --shade: #13091ad9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #c2453f66, transparent 70%), radial-gradient(60% 110% at 95% 120%, #5c2f9a55, transparent 70%);
+}
+[data-theme="arctic"] {
+  color-scheme: dark;
+  --frame: #1c2431; --panel: #252f3f; --raised: #36445a; --well: #141b26; --line: #455670;
+  --text: #f0f5fb; --muted: #a9b8cd; --accent: #8fd3ff; --on-accent: #04233a; --tint: #8fd3ff24;
+  --ok: #a5dd9a; --warn: #f5c77e; --bad: #ff9c9c; --shade: #141b26d9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #4b6b9466, transparent 70%), radial-gradient(60% 110% at 95% 120%, #2f6f7d55, transparent 70%);
+}
+[data-theme="carbon"] {
+  color-scheme: dark;
+  --frame: #141416; --panel: #1d1d20; --raised: #2e2e33; --well: #0c0c0d; --line: #3d3d44;
+  --text: #f4f4f5; --muted: #a7a7b0; --accent: #ff8a3d; --on-accent: #2b1000; --tint: #ff8a3d24;
+  --ok: #86dca4; --warn: #ffc65e; --bad: #ff8585; --shade: #0c0c0dd9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #34343a66, transparent 70%), radial-gradient(60% 110% at 95% 120%, #4a2a1455, transparent 70%);
+}
+[data-theme="neon"] {
+  color-scheme: dark;
+  --frame: #0a0a1c; --panel: #12122b; --raised: #22224a; --well: #05050f; --line: #33336a;
+  --text: #f1f1ff; --muted: #a1a1d6; --accent: #ff5cd6; --on-accent: #330026; --tint: #ff5cd624;
+  --ok: #5cf0c0; --warn: #ffc857; --bad: #ff8a80; --shade: #05050fd9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #1c3fd666, transparent 70%), radial-gradient(60% 110% at 95% 120%, #a10f8655, transparent 70%);
+}
+[data-theme="mocha"] {
+  color-scheme: dark;
+  --frame: #1b1511; --panel: #271f19; --raised: #3d3128; --well: #110c09; --line: #51423a;
+  --text: #faf1e8; --muted: #bfa793; --accent: #e8b98a; --on-accent: #2c1703; --tint: #e8b98a24;
+  --ok: #a2d79b; --warn: #f5c264; --bad: #ff9a86; --shade: #110c09d9;
+  --sky: radial-gradient(70% 120% at 12% -20%, #6b4a2f66, transparent 70%), radial-gradient(60% 110% at 95% 120%, #4a2f2a55, transparent 70%);
+}
+[data-theme="sakura"] {
+  color-scheme: light;
+  --frame: #f6e3e9; --panel: #fffafb; --raised: #ffffff; --well: #ecd0d9; --line: #e6c6d1;
+  --text: #3a1a27; --muted: #815062; --accent: #c42763; --on-accent: #ffffff; --tint: #c427631a;
+  --ok: #16733f; --warn: #985300; --bad: #b3261e; --shade: #3a1a274d;
+  --sky: radial-gradient(70% 120% at 12% -20%, #ffffff, transparent 70%), radial-gradient(60% 110% at 95% 120%, #ffd0df, transparent 70%);
+}

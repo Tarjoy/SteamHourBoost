@@ -1,0 +1,116 @@
+<div align="center">
+
+<img src="src/assets/icon.svg" width="84" alt="">
+
+# SteamHourBoost
+
+**Yüklü olsun olmasın, aynı anda 32 Steam oyununda saat kas. Sen bu sırada başka oyun oyna.**
+
+[**Windows için indir**](https://github.com/Tarjoy/SteamHourBoost/releases/latest) &nbsp;|&nbsp; [English README](README.md)
+
+![Oturum saatinin çevresinde çalışan sekiz oyunla ana sayfa](docs/tr/home.png)
+
+</div>
+
+## Önce bunu oku
+
+[Steam Abonelik Sözleşmesi](https://store.steampowered.com/subscriber_agreement/) (4. bölüm), oynama süresi dahil oyun istatistiklerini şişirmeyi ve gerçekten oynamadan ödül kazanmayı yasaklar. Oynamadığın oyunları çalıştırmak buna girer. Valve bu yüzden hesapları kısıtlayabilir veya kapatabilir. Hiçbir araç güvenlik garantisi veremez. Durumunu arkadaşlarından gizlemek, Valve'dan gizlemek değildir. **Risk sana aittir.**
+
+SteamHourBoost hile korumasını veya başka bir güvenlik önlemini aşmaz; satış, takas veya envanter işlemi yapmaz.
+
+## Kurulum
+
+1. [Son sürüm sayfasını](https://github.com/Tarjoy/SteamHourBoost/releases/latest) aç, `SteamHourBoost-<sürüm>-Windows-x64.zip` dosyasını indir.
+2. Zip'e sağ tıkla, **Tümünü ayıkla**'yı seç. Uygulamayı zip'in içinden çalıştırma.
+3. Çıkan klasördeki `SteamHourBoost.exe` dosyasını aç.
+
+Kurulum programı yok, başka bir şey gerekmiyor. 64 bit Windows 10 veya 11 yeterli.
+
+**Mavi "Windows kişisel bilgisayarınızı korudu" penceresi mi çıktı?** Uygulama kod imzalı olmadığı için SmartScreen onu tanımaz. Önce indirdiğin dosyayı kontrol et: zip'in olduğu klasörde aşağıdaki komutu çalıştır, sonucu sürüm sayfasındaki `.sha256` dosyasıyla karşılaştır. Aynıysa **Ek bilgi**'ye, sonra **Yine de çalıştır**'a bas.
+
+```powershell
+Get-FileHash .\SteamHourBoost-*-Windows-x64.zip
+```
+
+## İlk boost
+
+1. **Bağlan.** Steam bu bilgisayarda açıksa **Yerel Steam**'i seç, giriş istemez. **Steam Guard QR** ile telefonundaki Steam uygulamasından kod da okutabilirsin; CardBoost için bu gerekir.
+2. **Oyunlarını seç.** Kütüphanede en fazla 32 kapağa tıkla.
+3. **Başlat'a bas.** Ana Sayfa neyin çalıştığını ve ne kadardır çalıştığını gösterir.
+4. **Bitince Durdur'a bas.** Steam yeni süreyi birkaç saniye sonra yazar, uygulama da kaç dakika eklendiğini söyler.
+
+### Oyunum Steam'de yeşil yanmıyor
+
+Bu normal. Steam kendi kütüphane listesinde yalnızca **yüklü** oyunları yeşil gösterir. Diğerlerinin süresi de artar: yüklü olmayan bir oyun beş dakikalık testte 1907 dakikadan 1912 dakikaya çıktı. Ana Sayfa, çalışan oyunları Steam'in kendi kaydından okur; oradan kontrol edebilirsin.
+
+## İçinde neler var?
+
+### Kütüphane
+Yüklü olsun olmasın hesabındaki tüm oyunlar ve uygulamalar. İsim veya AppID ile ara.
+
+![Kütüphane](docs/tr/library.png)
+
+### HourBoost
+Tek oturumda en fazla 32 oyun, kayıtlı üç liste, otomatik durdurma ve olanların kaydı.
+
+![HourBoost](docs/tr/hourboost.png)
+
+### CardBoost
+Hangi oyunlarda düşecek kart kaldığını kendi Steam rozet sayfandan okur, oyunları tek tek veya birlikte çalıştırır. Kartın ne zaman düşeceğine Steam karar verir.
+
+![CardBoost](docs/tr/cards.png)
+
+### Temalar ve diller
+14 tema. Dokuz dil: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
+
+![Ayarlar](docs/tr/themes.png)
+
+### Ayrıca
+- **Çalışırken oyna.** Steam bu bilgisayarda açıksa bu sırada başka bir oyun oynayabilirsin.
+- **Seninle birlikte gizlenir.** Steam'de görünmezsen arkadaşların boost'u da görmez.
+- **Bilgisayarı uyanık tutar.** İstersen kapatabilirsin.
+
+| | Yerel Steam | Steam Guard QR |
+|---|---|---|
+| Giriş | Bu bilgisayarda açık olan hesap | Telefonla kod okutma |
+| HourBoost, kütüphane, listeler | Var | Var |
+| CardBoost | Yok, Steam kalan kartları yalnızca giriş yapılmış web oturumunda gösterir | Var |
+| Steam açık olmalı mı? | Evet | Hayır |
+
+## Gizlilik
+
+- Sunucu, telemetri ve reklam yok. Uygulama yalnızca Steam ile konuşur.
+- Parolanı hiç sormaz. QR girişi, "Bu bilgisayarda oturumu açık tut" seçilmedikçe yalnızca bellekte durur; seçilirse Windows hesabına özel şifrelenir.
+- Günlük dosyası yazmaz.
+- Ayarlar, listeler ve kapaklar `%APPDATA%\SteamHourBoost` içindedir. Bu klasörü ve uygulama klasörünü silmek her şeyi kaldırır.
+
+## Kaynaktan çalıştırma
+
+Windows ve Node.js 22.12 veya üstü gerekir.
+
+```powershell
+git clone https://github.com/Tarjoy/SteamHourBoost.git
+cd SteamHourBoost
+npm ci
+npm start
+```
+
+| Komut | Ne yapar? |
+|---|---|
+| `npm test` | Sahte Steam verisiyle birim testleri |
+| `npm run test:ui` | Gerçek pencereyi sahte Steam ile dener, ekran görüntüsü alır |
+| `npm run package` | Windows x64 zip'ini `dist` klasöründe oluşturur |
+
+Yayınlanan sürümler bu kaynaktan [GitHub Actions](.github/workflows/build.yml) ile derlenir.
+
+## Henüz doğrulanmayanlar
+
+Yerel oturum, oynama süresi, kütüphane, kapaklar ve görünürlük gerçek Steam ile denendi. CardBoost'un kart listesi, Steam'i Görünmez yapma ve 32 oyunla uzun oturumlar yalnızca sahte Steam verisiyle test edildi. Bir sorun görürsen [bildir](https://github.com/Tarjoy/SteamHourBoost/issues).
+
+## Emeği geçenler
+
+Tarjoy tarafından geliştirildi. [MIT lisansı](LICENSE).
+
+[steam-user](https://github.com/DoctorMcKay/node-steam-user), [steam-session](https://github.com/DoctorMcKay/node-steam-session), [steamworks.js](https://github.com/ceifa/steamworks.js), [koffi](https://koffi.dev), [Electron](https://www.electronjs.org), Onest yazı tipi ve Phosphor simgeleriyle yapıldı (`licenses` klasörüne bak).
+
+Valve ile bağlantılı değildir. Steam ve oyun görselleri sahiplerine aittir.

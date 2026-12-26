@@ -1,0 +1,160 @@
+'use strict';
+/** Connection through Steam's official QR sign-in. The token stays in memory unless the user opts in. */
+const { EventEmitter } = require('node:events');
+const { loadRemoteLibrary } = require('./library.cjs');
+const { fetchBadges } = require('./cards.cjs');
+const { toSteamId } = require('./steam-files.cjs');
+const { AppError } = require('./errors.cjs');
+
+const PERSONA = { online: 1, invisible: 7 };
+
+class QrConnection extends EventEmitter {
+  constructor({ makeSession, makeUser, toQr, installed = async () => new Map(), status = async () => null, makePlayer = () => null, libraryTimeout = 90000, pollMs = 3000 } = {}) {
+    super();
+    Object.assign(this, { mode: 'qr', toQr, installed, status, libraryTimeout, pollMs, here: false, elsewhere: [false, 0], closed: false, cookies: null, cookieWaiters: [], playing: [], ready: false });
+    this.player = makePlayer();
+    this.player?.on('dropped', code => this.emit('dropped', code));
+    this.makeSession = makeSession || (() => {
+      const { LoginSession, EAuthTokenPlatformType } = require('steam-session');
+      return new LoginSession(EAuthTokenPlatformType.SteamClient, { machineId: true, machineFriendlyName: 'SteamHourBoost' });
+    });
+    this.makeUser = makeUser || (() => new (require('steam-user'))({ enablePicsCache: true, picsCacheAll: false, autoRelogin: true, renewRefreshTokens: false }));
+  }
+
+  /** Signs in with a stored token, or shows a QR code. Resolves once the flow has started. */
+  async connect(token) {
+    if (token) return this.logOn(token);
+    const session = this.session = this.makeSession();
+    session.loginTimeout = 120000;
+    const live = fn => (...args) => { if (!this.closed && this.session === session) fn(...args); };
+    session.on('remoteInteraction', live(() => this.emit('scanned')));
+    session.on('timeout', live(() => this.fail('qr_expired')));
+    session.on('error', live(() => this.fail('qr_failed')));
+    session.on('authenticated', live(() => { this.session = null; this.logOn(session.refreshToken); }));
+    try {
+      const { qrChallengeUrl } = await session.startWithQR();
+      const image = await this.toQr(qrChallengeUrl);
+      live(() => this.emit('qr', image))();
+    } catch { live(() => this.fail('network'))(); }
+  }
+
+  logOn(token) {
+    const user = this.user = this.makeUser();
+    const live = fn => (...args) => { if (!this.closed && this.user === user) return fn(...args); };
+    user.on('error', live(error => {
+      const { eresult } = error || {};
+      // 34 LogonSessionReplaced, 6 LoggedInElsewhere; 5/15/27/65/84… mean the saved sign-in is no longer accepted.
+      const code = eresult === 6 || eresult === 34 ? 'logged_elsewhere' : eresult === 84 || eresult === 87 ? 'rate_limited' : 'login_rejected';
+      if (code === 'login_rejected') this.emit('tokenInvalid');
+      this.fail(code);
+    }));
+    user.on('disconnected', live(() => { this.cookies = null; this.emit('offline'); }));
+    user.on('loggedOn', live(() => {
+      const steamId = user.steamID?.getSteamID64() || '';
+      this.steamId = steamId;
+      this.emit('signedIn', token);
+      this.emit('account', { steamId, name: user.accountInfo?.name || null });
+      if (this.visible !== undefined) this.setVisible(this.visible);
+      user.getPersonas([user.steamID])?.catch?.(() => {});
+      if (this.ready) { this.emit('online'); if (this.playing.length && !this.here) user.gamesPlayed(this.playing, false); }
+      else this.timer = setTimeout(() => { if (!this.ready) this.fail('library_failed'); }, this.libraryTimeout);
+    }));
+    user.on('accountInfo', live(name => this.emit('account', { steamId: this.steamId, name })));
+    user.on('user', live((sid, info) => {
+      if (sid.getSteamID64() === this.steamId) this.emit('account', { steamId: this.steamId, name: info.player_name || undefined, avatarUrl: info.avatar_url_medium });
+    }));
+    user.on('playingState', live((blocked, app) => { this.elsewhere = [Boolean(blocked), blocked ? app : 0]; if (!this.here) this.emit('blocked', ...this.elsewhere); }));
+    user.on('webSession', live((_id, cookies) => { this.cookies = cookies; for (const done of this.cookieWaiters.splice(0)) done(cookies); }));
+    user.on('newItems', live(count => { if (count > 0) this.emit('newItems'); }));
+    user.on('ownershipCached', live(() => { if (!this.ready && !this.loading) this.refresh().catch(error => this.fail(error.code || 'library_failed')); }));
+    try { user.logOn({ refreshToken: token, machineName: 'SteamHourBoost' }); } catch { this.emit('tokenInvalid'); this.fail('login_rejected'); }
+  }
+
+  async refresh() {
+    if (this.loading) return;
+    this.loading = true;
+    try {
+      const library = await loadRemoteLibrary({ user: this.user, installed: await this.installed().catch(() => new Map()) });
+      if (this.closed) return;
+      await this.route();
+      if (!this.routeTimer) { this.routeTimer = setInterval(() => this.route().catch(() => {}), this.pollMs); this.routeTimer.unref?.(); }
+      this.ready = true;
+      clearTimeout(this.timer);
+      this.emit('library', library);
+    } catch (error) { throw error instanceof AppError ? error : new AppError('library_failed'); }
+    finally { this.loading = false; }
+  }
+
+  /** Persona is only ever raised to Online when the user chose that. */
+  setVisible(visible) {
+    this.visible = visible;
+    if (visible !== null && this.user?.steamID) this.user.setPersona(visible ? PERSONA.online : PERSONA.invisible);
+  }
+
+  /**
+   * When Steam is open on this PC with the same account, games run through it, exactly like a local connection:
+   * they show as running there and a real game can be played next to them. Otherwise this sign-in plays them itself.
+   */
+  async route() {
+    if (!this.player || !this.steamId) return;
+    const status = await Promise.resolve(this.status()).catch(() => null);
+    if (this.closed) return;
+    if (!this.playing.length) {
+      const here = Boolean(status?.accountId) && toSteamId(status.accountId) === this.steamId;
+      if (here !== this.here) { this.here = here; this.emit('route'); if (!here) this.emit('blocked', ...this.elsewhere); }
+    }
+    if (!this.here || !status) return;
+    const other = status.runningApp && !this.playing.includes(status.runningApp) ? status.runningApp : 0;
+    this.emit('blocked', Boolean(other), other);
+  }
+
+  async play(ids) {
+    if (!this.user?.steamID) throw new AppError('not_ready');
+    if (!this.playing.length) await this.route();
+    this.playing = [...ids];
+    if (this.here) {
+      this.player.account = { steamId: this.steamId };
+      try { await this.player.play(ids); } catch (error) { this.playing = []; throw error; }
+      return;
+    }
+    this.user.gamesPlayed(this.playing, false); // false: never kicks a real game off the account
+  }
+
+  async stopPlaying() { this.playing = []; if (this.here) return this.player.stopPlaying(); try { if (this.user?.steamID) this.user.gamesPlayed([], false); } catch { /* offline */ } }
+
+  webCookies(renew = false) {
+    if (renew) this.cookies = null;
+    if (this.cookies) return Promise.resolve(this.cookies);
+    if (!this.user?.steamID) return Promise.reject(new AppError('not_ready'));
+    return new Promise((resolve, reject) => {
+      const done = cookies => { clearTimeout(timer); resolve(cookies); };
+      const timer = setTimeout(() => { this.cookieWaiters = this.cookieWaiters.filter(w => w !== done); reject(new AppError('cards_login')); }, 30000);
+      this.cookieWaiters.push(done);
+      try { this.user.webLogOn(); } catch { clearTimeout(timer); reject(new AppError('cards_login')); }
+    });
+  }
+
+  async badges(onPage) {
+    const load = async renew => fetchBadges({ steamId: this.steamId, cookies: await this.webCookies(renew), onPage });
+    try { return await load(false); } catch (error) { if (error.code !== 'cards_login') throw error; return load(true); }
+  }
+
+  fail(code) { if (this.closed) return; this.emit('failed', code); }
+
+  close() {
+    this.closed = true;
+    clearTimeout(this.timer);
+    clearInterval(this.routeTimer);
+    this.player?.close();
+    try { this.session?.cancelLoginAttempt(); } catch { /* finished */ }
+    const user = this.user;
+    this.session = this.user = null;
+    this.removeAllListeners();
+    if (user) {
+      user.removeAllListeners('error');
+      user.on('error', () => {});
+      try { user.gamesPlayed([], false); user.logOff(); } catch { /* offline */ }
+    }
+  }
+}
+module.exports = { QrConnection };

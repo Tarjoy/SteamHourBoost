@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' shb: data:; base-uri 'none'; form-action 'none'">
+<title>SteamHourBoost</title>
+<link rel="stylesheet" href="css/themes.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="splash" class="splash">
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path class="mark-ring" pathLength="1" d="M38.2 9.2A24 24 0 1 0 55.2 28.3"/><path class="mark-hand" pathLength="1" d="M32 33V20"/><path class="mark-boost" pathLength="1" d="M32 33 57 8"/></svg>
+  <div class="splash-name">SteamHourBoost</div>
+</div>
+<div id="app" class="app" inert>
+  <header class="titlebar">
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path class="mark-ring" d="M38.2 9.2A24 24 0 1 0 55.2 28.3"/><path class="mark-hand" d="M32 33V20"/><path class="mark-boost" d="M32 33 57 8"/></svg>
+    <nav id="nav" class="nav"></nav>
+    <button id="account" class="account" aria-haspopup="dialog"></button>
+    <button id="settings-button" class="iconbtn"></button>
+    <div class="winctl"><button id="win-min"></button><button id="win-max"></button><button id="win-close" class="close"></button></div>
+  </header>
+  <main id="main" class="main"></main>
+  <footer class="dock">
+    <div id="rack" class="rack" role="list"></div>
+    <div class="dock-info"><strong id="dock-time" class="time">00:00:00</strong><span id="dock-state"></span></div>
+    <button id="dock-eye" class="iconbtn"></button>
+    <div id="dock-actions" class="dock-actions"></div>
+  </footer>
+  <div class="statusbar"><span id="status-text"></span><span class="signature">Developed by Tarjoy</span><span id="version"></span></div>
+</div>
+<div id="popover" class="popover" hidden></div>
+<dialog id="modal" class="modal"></dialog>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
