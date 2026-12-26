@@ -2,7 +2,7 @@ import { errorText } from './i18n.js';
 import { toast } from './overlay.js';
 
 /** Shared state. `state` mirrors the main process; `library` is sent separately because it is large. */
-export const store = { state: null, library: [], byId: new Map(), version: '', view: 'home', maximized: false };
+export const store = { state: null, library: [], byId: new Map(), version: '', update: null, view: 'home', maximized: false };
 
 export function setLibrary({ items }) {
   store.library = items;

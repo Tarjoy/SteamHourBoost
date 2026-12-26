@@ -1,20 +1,28 @@
 **English**
 
-- New Home page: a live wheel with your running games, the session clock and the time of each game.
-- "Running now" comes from Steam's own record on this PC.
-- The trading card tab is now called CardBoost.
-- A one-time note explains why games that are not installed are not green in Steam.
-- The PC stays awake while boosting (can be turned off).
+- **QR sign-in fixed.** Steam replaces the code about every 20 seconds, but the app kept showing the old one. It now always shows the current code.
+- **CardBoost** can put the most valuable cards first, has a Smart mode and its own settings, can skip games, and grows a small farm while it runs.
+- **Auto reply:** friends who message you during a session get the text you wrote. Optional, off by default, needs the QR connection.
+- **12 new themes**, each in dark and light, or following Windows.
+- New Home animation and a richer list of running games.
+- One click empties the search box, and AppIDs are labelled.
+- The app tells you when a new version is out. Nothing is downloaded by itself.
+
+CardBoost and auto reply were tested with stand-in Steam data, not with a real account yet.
 
 Download the zip, extract it, open `SteamHourBoost.exe`. Steps: [README](https://github.com/Tarjoy/SteamHourBoost#install)
 
 **Türkçe**
 
-- Yeni Ana Sayfa: çalışan oyunların, oturum saatin ve her oyunun süresiyle canlı bir çark.
-- "Şu an çalışıyor" bilgisi Steam'in bu bilgisayardaki kendi kaydından gelir.
-- Kart sekmesinin yeni adı CardBoost.
-- Yüklü olmayan oyunların Steam'de neden yeşil yanmadığını bir kez anlatan not.
-- Boost sırasında bilgisayar uyanık kalır (kapatılabilir).
+- **QR ile giriş düzeltildi.** Steam kodu yaklaşık 20 saniyede bir yeniliyor, uygulama ise eski kodu göstermeye devam ediyordu. Artık hep güncel kod görünür.
+- **CardBoost** pahalı kartları öne alabilir. Akıllı modu ve kendi ayarları var, istenen oyunu atlar, çalışırken küçük bir tarla büyütür.
+- **Otomatik yanıt:** Boost sürerken sana yazan arkadaşların senin yazdığın metni alır. İsteğe bağlı, kapalı gelir, QR bağlantısı ister.
+- **12 yeni tema.** Her biri koyu ve beyaz, istersen Windows'a uyar.
+- Yeni ana sayfa animasyonu ve daha zengin çalışan oyunlar listesi.
+- Arama kutusu tek tıkla temizlenir, oyun numaralarının ID olduğu yazar.
+- Yeni sürüm çıkınca uygulama haber verir. Kendiliğinden bir şey indirmez.
+
+CardBoost ve otomatik yanıt örnek Steam verisiyle test edildi, gerçek hesapla henüz denenmedi.
 
 Zip'i indir, klasöre çıkar, `SteamHourBoost.exe` dosyasını aç. Adımlar: [README.tr.md](https://github.com/Tarjoy/SteamHourBoost/blob/main/README.tr.md#kurulum)
 

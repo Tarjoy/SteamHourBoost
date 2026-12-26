@@ -56,14 +56,22 @@ Tek oturumda en fazla 32 oyun, kayıtlı üç liste, otomatik durdurma ve olanla
 ![HourBoost](docs/tr/hourboost.png)
 
 ### CardBoost
-Hangi oyunlarda düşecek kart kaldığını kendi Steam rozet sayfandan okur, oyunları tek tek veya birlikte çalıştırır. Kartın ne zaman düşeceğine Steam karar verir.
+Hangi oyunlarda düşecek kart kaldığını kendi Steam rozet sayfandan okur ve kartları toplar. Kartın ne zaman düşeceğine Steam karar verir.
+
+- **Sıra:** en pahalı kartlar, en çok veya en az kartı kalan, oynama süresi ya da isim. Yıldızlı oyunlar hep öndedir.
+- **Üç çalışma şekli:** tek tek, 32 oyuna kadar birlikte veya Akıllı. Akıllı, oyunları birkaç saat birlikte ısıtır, sonra kartları tek tek toplar.
+- **Dokunmadıkları:** atladığın oyunlar, hâlâ iade edebileceğin oyunlar ve uzun süre kart düşürmeyenler.
+- **Çalışırken küçük bir tarla büyür.** Olgunlaşan her bitki gerçekten düşmüş bir karttır.
 
 ![CardBoost](docs/tr/cards.png)
 
 ### Temalar ve diller
-14 tema. Dokuz dil: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
+12 tema. Her biri koyu ve beyaz, istersen Windows'a uyar. Dokuz dil: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
 
 ![Ayarlar](docs/tr/themes.png)
+
+### Otomatik yanıt
+Ana sayfada kendi metnini yaz ve aç. Oturum sürerken sana yazan arkadaşların bu yanıtı alır: 30 dakikada en fazla bir kez, sen o kişiyle yazışıyorsan hiç. Kapalı gelir.
 
 ### Ayrıca
 - **Çalışırken oyna.** Steam bu bilgisayarda açıksa bu sırada başka bir oyun oynayabilirsin.
@@ -75,11 +83,14 @@ Hangi oyunlarda düşecek kart kaldığını kendi Steam rozet sayfandan okur, o
 | Giriş | Bu bilgisayarda açık olan hesap | Telefonla kod okutma |
 | HourBoost, kütüphane, listeler | Var | Var |
 | CardBoost | Yok, Steam kalan kartları yalnızca giriş yapılmış web oturumunda gösterir | Var |
+| Otomatik yanıt | Yok | Var |
 | Steam açık olmalı mı? | Evet | Hayır |
 
 ## Gizlilik
 
-- Sunucu, telemetri ve reklam yok. Uygulama yalnızca Steam ile konuşur.
+- Sunucu, telemetri ve reklam yok. Uygulama Steam ile konuşur, bir de yeni sürüm var mı diye GitHub'a bakar. Bu kontrol kişisel bilgi göndermez, Ayarlar'dan kapatılabilir.
+- Kart fiyatları Steam'in herkese açık pazar aramasından, hesabın kullanılmadan sorulur. Kapatabilirsin.
+- Otomatik yanıt arkadaşlarının yazdığını okumaz, saklamaz, kaydetmez.
 - Parolanı hiç sormaz. QR girişi, "Bu bilgisayarda oturumu açık tut" seçilmedikçe yalnızca bellekte durur; seçilirse Windows hesabına özel şifrelenir.
 - Günlük dosyası yazmaz.
 - Ayarlar, listeler ve kapaklar `%APPDATA%\SteamHourBoost` içindedir. Bu klasörü ve uygulama klasörünü silmek her şeyi kaldırır.
@@ -105,7 +116,7 @@ Yayınlanan sürümler bu kaynaktan [GitHub Actions](.github/workflows/build.yml
 
 ## Henüz doğrulanmayanlar
 
-Yerel oturum, oynama süresi, kütüphane, kapaklar ve görünürlük gerçek Steam ile denendi. CardBoost'un kart listesi, Steam'i Görünmez yapma ve 32 oyunla uzun oturumlar yalnızca sahte Steam verisiyle test edildi. Bir sorun görürsen [bildir](https://github.com/Tarjoy/SteamHourBoost/issues).
+Yerel oturum, oynama süresi, kütüphane, kapaklar ve görünürlük gerçek Steam ile denendi. CardBoost'un gerçek hesapla kullanımı, otomatik yanıt, Steam'i Görünmez yapma ve 32 oyunla uzun oturumlar yalnızca sahte Steam verisiyle test edildi. Bir sorun görürsen [bildir](https://github.com/Tarjoy/SteamHourBoost/issues).
 
 ## Emeği geçenler
 

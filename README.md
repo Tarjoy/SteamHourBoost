@@ -56,14 +56,22 @@ Up to 32 games in one session, three saved lists, automatic stop, and a log of w
 ![HourBoost](docs/en/hourboost.png)
 
 ### CardBoost
-Shows which games still have trading cards to drop, read from your own Steam badge pages, and runs them one by one or together. Steam decides when a card drops.
+Shows which games still have trading cards to drop, read from your own Steam badge pages, and collects them. Steam decides when a card drops.
+
+- **Order:** most valuable cards first, most or fewest drops left, playtime, or name. Starred games always go first.
+- **Three ways to run:** one at a time, up to 32 together, or Smart, which warms games up together for a few hours and then collects their cards one by one.
+- **Leaves alone** the games you skip, games you could still refund, and games that drop nothing for too long.
+- **A small farm** grows while it runs. Every ripe plant is a card that really dropped.
 
 ![CardBoost](docs/en/cards.png)
 
 ### Themes and languages
-14 themes. Nine languages: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
+12 themes, each in dark and light, or following Windows. Nine languages: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
 
 ![Settings](docs/en/themes.png)
+
+### Auto reply
+Write your own text on the Home page and switch it on. While a session runs, friends who message you get that answer, at most once in 30 minutes and never while you are chatting with them yourself. Off by default.
 
 ### Also
 - **Play while it runs.** If Steam is open on this PC you can play any other game meanwhile.
@@ -75,11 +83,14 @@ Shows which games still have trading cards to drop, read from your own Steam bad
 | Sign-in | The account already open on this PC | Scan a code with your phone |
 | HourBoost, library, lists | Yes | Yes |
 | CardBoost | No, Steam only shows drops to a signed-in web session | Yes |
+| Auto reply | No | Yes |
 | Steam must be running | Yes | No |
 
 ## Privacy
 
-- No server, no telemetry, no advertising. The app talks to Steam only.
+- No server, no telemetry, no advertising. The app talks to Steam, and asks GitHub whether a newer version exists. That check sends no personal data and can be turned off in Settings.
+- Card prices come from Steam's public market search, asked without your account. You can turn them off.
+- Auto reply never reads, stores or logs what friends write.
 - It never asks for your password. The QR login stays in memory unless you choose "Stay signed in on this PC"; then it is encrypted for your Windows account.
 - It writes no log files.
 - Settings, lists and covers are in `%APPDATA%\SteamHourBoost`. Delete that folder and the app folder to remove everything.
@@ -105,7 +116,7 @@ npm start
 
 ## Not verified yet
 
-Local sessions, playtime, library, covers and visibility were checked against a real Steam client. CardBoost's card list, switching Steam to Invisible, and long sessions with 32 games were only tested with stand-in Steam data. If something is off, please [open an issue](https://github.com/Tarjoy/SteamHourBoost/issues).
+Local sessions, playtime, library, covers and visibility were checked against a real Steam client. CardBoost with a real account, auto reply, switching Steam to Invisible, and long sessions with 32 games were only tested with stand-in Steam data. If something is off, please [open an issue](https://github.com/Tarjoy/SteamHourBoost/issues).
 
 ## Credits
 

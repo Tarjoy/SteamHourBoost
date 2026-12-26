@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { t } from './i18n.js';
 
 /** h('button.btn', {onclick}, child, ...) — text is always set as text, never as HTML. */
 export function h(tag, props, ...children) {
@@ -46,7 +47,21 @@ export function select(items, current, onpick, label) {
   node.value = current;
   return h('span.select', node, icon('caret-down', 13));
 }
-export const toggle = (on, label, onchange) => h('button.switch', { type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': label, onclick: () => onchange(!on) });
+/** `live`: reads its own state on every click, for places that are not redrawn after a change. */
+export const toggle = (on, label, onchange, live = false) => h('button.switch', { type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': label, onclick: event => onchange(live ? event.currentTarget.getAttribute('aria-checked') !== 'true' : !on) });
+
+/** Search box with a button that empties it. Escape does the same. */
+export function searchField(label, value, onchange) {
+  const input = h('input', { type: 'search', placeholder: label, 'aria-label': label, value });
+  const wipe = h('button.wipe', { type: 'button', title: t('clear_search'), 'aria-label': t('clear_search'), hidden: !value }, icon('x', 13));
+  const changed = () => { wipe.hidden = !input.value; onchange(input.value); };
+  const empty = () => { input.value = ''; changed(); input.focus(); };
+  input.addEventListener('input', changed);
+  input.addEventListener('keydown', event => { if (event.key === 'Escape' && input.value) { event.preventDefault(); empty(); } });
+  wipe.addEventListener('click', event => { event.preventDefault(); empty(); });
+  return h('label.field', icon('magnifying-glass', 16), input, wipe);
+}
+export const idTag = id => h('span.idtag', 'ID ' + id);
 
 export function searchKey(text) {
   return String(text || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/ı/g, 'i').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

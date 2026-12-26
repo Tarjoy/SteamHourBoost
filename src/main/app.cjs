@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, net, powerSaveBlocker, protocol, safeStorage, session, shell, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, net, powerSaveBlocker, protocol, safeStorage, session, shell, utilityProcess } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const QRCode = require('qrcode');
@@ -13,11 +13,14 @@ const { lookupApp, isAppId } = require('./library.cjs');
 const { AppError, codeOf } = require('./errors.cjs');
 const files = require('./steam-files.cjs');
 const { RunLog } = require('./run-log.cjs');
+const updates = require('./updates.cjs');
+const { PriceBook } = require('./prices.cjs');
+const { version } = require('../../package.json');
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 const ASSETS = path.join(__dirname, '..', 'assets');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const BACKGROUNDS = { midnight: '#0d1122', rose: '#1c0e16', amoled: '#000000', ocean: '#051820', amethyst: '#150e24', light: '#e6eaf2', crimson: '#130709', forest: '#0a1610', sunset: '#1d1020', arctic: '#1c2431', carbon: '#141416', neon: '#0a0a1c', mocha: '#1b1511', sakura: '#f6e3e9' };
+const BACKGROUNDS = require('./themes.cjs');
 const unpacked = file => file.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
 
 /** The QR sign-in token, encrypted for this Windows user. Only used when "remember" is on. */
@@ -85,6 +88,7 @@ function boot(overrides = {}) {
   const controller = new Controller({
     store, client, tokens, fetchAvatar, steamRoot: files.steamRoot,
     makeLocal,
+    prices: new PriceBook({ file: path.join(userData, 'prices.json'), fetch }),
     runLog: new RunLog(async () => path.join(await files.steamRoot(), 'logs', 'gameprocess_log.txt')),
     playtimes: async steamId => files.localPlaytimes(await files.steamRoot(), files.toAccountId(steamId)),
     makeQr: () => new QrConnection({ toQr: text => QRCode.toDataURL(text, { width: 480, margin: 1, errorCorrectionLevel: 'M' }), installed, makePlayer: makeLocal, status: async () => client.status(await files.steamRoot()) }),
@@ -147,10 +151,19 @@ function boot(overrides = {}) {
     try { return new Response(await fs.promises.readFile(file), { headers: { 'content-type': MIME[path.extname(file)], 'x-content-type-options': 'nosniff' } }); } catch { return notFound(); }
   }
 
+  /** Newer version on GitHub, or null. Looked up at start and twice a day while the setting is on. */
+  let update = null;
+  async function checkUpdate() {
+    update = await updates.newerVersion(version, overrides.updateFetch || fetch);
+    sendWindow('shb:update', update);
+    return { version: update };
+  }
+  const autoUpdateCheck = () => { if (store.settings.checkUpdates) checkUpdate().catch(() => {}); };
+
   const windowState = () => ({ maximized: Boolean(win?.isMaximized()) });
   const steamId = () => controller.connection.steamId;
   const api = {
-    snapshot: () => ({ state: controller.snapshot(), library: { revision: controller.revision, items: publicLibrary() }, window: windowState(), version: require('../../package.json').version, locale: app.getLocale() }),
+    snapshot: () => ({ state: controller.snapshot(), library: { revision: controller.revision, items: publicLibrary() }, window: windowState(), version, update, locale: app.getLocale() }),
     connect: (mode, options) => controller.connect(mode === 'qr' ? 'qr' : 'local', { saved: Boolean(options?.saved) }),
     disconnect: options => controller.disconnect({ forget: Boolean(options?.forget) }),
     refresh: () => controller.refresh(),
@@ -165,14 +178,15 @@ function boot(overrides = {}) {
     deleteList: id => { store.deleteList(steamId(), id); controller.changed(); },
     cardsRefresh: () => controller.refreshCards(),
     cardsStart: options => controller.startCards(options),
-    cardsPriority: id => { store.togglePriority(steamId(), id); controller.changed(); },
+    cardsMark: (kind, id) => { store.toggleMark(kind, steamId(), id); controller.changed(); },
     clearImages: () => images.clear(),
     openStore: id => { if (!isAppId(id)) throw new AppError('invalid_appid'); return shell.openExternal('https://store.steampowered.com/app/' + id); },
     openLink: name => {
-      const link = { privacy: 'https://steamcommunity.com/my/edit/settings', rules: 'https://store.steampowered.com/subscriber_agreement/', badges: 'https://steamcommunity.com/my/badges/' }[name];
+      const link = { privacy: 'https://steamcommunity.com/my/edit/settings', rules: 'https://store.steampowered.com/subscriber_agreement/', badges: 'https://steamcommunity.com/my/badges/', update: updates.PAGE }[name];
       if (!link) throw new AppError('generic');
       return shell.openExternal(link);
     },
+    checkUpdate,
     trayLabels: labels => { if (Array.isArray(labels) && labels.length === 3) { trayLabels = labels.map(l => String(l).slice(0, 60)); updateTray(controller.snapshot()); } },
     minimize: () => win.minimize(),
     toggleMaximize: () => { if (win.isMaximized()) win.unmaximize(); else win.maximize(); },
@@ -189,7 +203,7 @@ function boot(overrides = {}) {
     opened = true;
     win = new BrowserWindow({
       width: 1200, height: 780, minWidth: 980, minHeight: 640, frame: false, show: false, title: 'SteamHourBoost',
-      backgroundColor: BACKGROUNDS[store.settings.theme], icon: path.join(ASSETS, 'icon.ico'),
+      backgroundColor: BACKGROUNDS[store.settings.theme][store.settings.mode === 'auto' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : store.settings.mode], icon: path.join(ASSETS, 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: true }
     });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -210,13 +224,15 @@ function boot(overrides = {}) {
     if (!overrides.store) await importLegacyLists(store, userData);
     createWindow();
     updateTray(controller.snapshot());
+    autoUpdateCheck();
     if (overrides.ready) return overrides.ready({ controller, window: win });
     if (!store.settings.autoConnect || store.data.signedOut) return;
     if (store.settings.rememberQr && tokens.has()) controller.connect('qr', { saved: true }).catch(() => {});
     else if (await files.steamRunning()) controller.connect('local', { silent: true }).catch(() => {});
   });
   const visibilityTimer = setInterval(() => controller.trackVisibility().catch(() => {}), 5000);
-  app.on('before-quit', () => { quitting = true; clearInterval(visibilityTimer); controller.drop(); client.close(); });
+  const updateTimer = setInterval(autoUpdateCheck, 12 * 3600 * 1000);
+  app.on('before-quit', () => { quitting = true; clearInterval(updateTimer); clearInterval(visibilityTimer); controller.drop(); client.close(); });
   // The hidden import window closes before the real one exists; that must not end the app.
   app.on('window-all-closed', () => { if (opened) app.quit(); });
 }

@@ -11,12 +11,13 @@ export function toast(text, error = false) {
 }
 
 /** Opens the one dialog. `build(close)` returns its content; resolves with the value passed to close(). */
-export function modal(build) {
+export function modal(build, kind = '') {
   const dialog = $('modal');
   if (dialog.open) dialog.close();
   return new Promise(resolve => {
     let result;
     const close = value => { result = value; dialog.close(); };
+    dialog.className = 'modal ' + kind;
     dialog.replaceChildren(...[build(close)].flat());
     dialog.onclose = () => { dialog.replaceChildren(); resolve(result); };
     dialog.onclick = event => { if (event.target === dialog && outside(dialog, event)) close(); };

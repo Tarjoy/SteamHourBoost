@@ -11,6 +11,14 @@ const { app, shard, legacy, packages, badgePage } = require('./helpers.cjs');
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'shb-'));
 const APPS = [app(10, 'Game', 'game'), app(20, 'Sound Tool', 'Application'), app(30, 'Extra', 'DLC')];
 
+test('updates: only a real, newer version counts, and a failure is never "up to date"', async () => {
+  const { isNewer, newerVersion } = require('../src/main/updates.cjs');
+  for (const [a, b, want] of [['v1.2.0', '1.1.9', true], ['1.10.0', '1.9.9', true], ['2.0.0', '1.99.99', true], ['1.2.0', '1.2.0', false], ['1.1.9', '1.2.0', false], ['v1.3.0-beta', '1.2.0', false], ['', '1.2.0', false], [null, '1.2.0', false]]) assert.equal(isNewer(a, b), want, a + ' vs ' + b);
+  const reply = (body, status = 200) => async () => Response.json(body, { status });
+  assert.equal(await newerVersion('1.2.0', reply({ tag_name: 'v1.3.0' })), '1.3.0');
+  assert.equal(await newerVersion('1.2.0', reply({ tag_name: 'v1.2.0' })), null);
+  for (const bad of [reply({ message: 'rate limit' }, 403), reply({}), reply({ tag_name: '<img>' }), async () => { throw Error('offline'); }]) await assert.rejects(newerVersion('1.2.0', bad), { code: 'update_failed' });
+});
 test('appinfo: every known layout yields names and types', () => {
   for (const file of [shard(APPS), legacy(39, APPS), legacy(40, APPS), legacy(41, APPS)]) {
     const out = parseAppInfo(file);
@@ -159,7 +167,7 @@ test('settings: bad values are refused, damaged files fall back, old lists impor
   const file = path.join(temp(), 's.json');
   fs.writeFileSync(file, '{broken');
   const store = new Store(file);
-  assert.equal(store.settings.theme, 'midnight');
+  assert.equal(store.settings.theme, 'aurora');
   assert.throws(() => store.set({ theme: 'x' })); assert.throws(() => store.set({ constructor: 1 }));
   store.set({ riskAccepted: true });
   assert.equal(new Store(file).settings.riskAccepted, true);
@@ -168,19 +176,46 @@ test('settings: bad values are refused, damaged files fall back, old lists impor
   assert.equal(new Store(file).data.migrated, true);
 });
 
+test('settings: themes of older versions become their closest new one', () => {
+  const file = path.join(temp(), 's.json');
+  for (const [old, theme, mode] of [['midnight', 'aurora', 'dark'], ['light', 'cobalt', 'light'], ['sakura', 'candy', 'light'], ['amoled', 'mono', 'dark'], ['ocean', 'ocean', 'dark'], ['nonsense', 'aurora', 'dark']]) {
+    fs.writeFileSync(file, JSON.stringify({ settings: { theme: old } })); const { settings } = new Store(file); assert.deepEqual([settings.theme, settings.mode], [theme, mode], old);
+  }
+});
+test('settings: a game is first in line or skipped, never both', () => {
+  const store = new Store(path.join(temp(), 's.json')), id = '76561198000000001';
+  store.toggleMark('priority', id, 5); store.toggleMark('skipped', id, 5); assert.deepEqual([store.priority(id), store.skipped(id)], [[], [5]]);
+  store.toggleMark('priority', id, 5); assert.deepEqual([store.priority(id), store.skipped(id)], [[5], []]);
+  assert.throws(() => store.toggleMark('lists', id, 5)); assert.throws(() => store.set({ autoReplyText: 'x'.repeat(301) })); store.set({ autoReplyText: 'AFK 🙂' });
+});
+test('prices: only normal cards of that game count, answers are kept for a day, failures stop quietly', async () => {
+  const { PriceBook, averagePrice } = require('../src/main/prices.cjs');
+  const card = (hash, type, price) => ({ strMinSellSubtotal: price, asset_description: { market_hash_name: hash, type } });
+  const answer = { data: { results: [card('10-A', 'G Trading Card', '$0.10'), card('10-B', 'G Trading Card', '$0.20'), card('10-A (Foil)', 'G Foil Trading Card', '$9.00'), card('10-C', 'G Emoticon', '$5.00'), card('100-A', 'Other Trading Card', '$7.00')] } };
+  assert.equal(averagePrice(10, answer), .15); assert.equal(averagePrice(11, answer), null); assert.equal(averagePrice(10, {}), null);
+  const file = path.join(temp(), 'p.json'), asked = []; let now = 1e12;
+  const make = fetch => new PriceBook({ file, fetch, clock: () => now, gap: 0 });
+  const book = make(async (url, options) => { asked.push([url, options]); return Response.json(answer); });
+  await book.load([{ id: 10, name: 'G' }, { id: 11, name: 'H' }]);
+  assert.deepEqual([book.get(10), book.get(11), book.get(12)], [.15, null, undefined]);
+  assert.ok(asked.every(([url, o]) => new URL(url).origin === 'https://steamcommunity.com' && !o.headers.cookie), 'asked without the account');
+  const again = make(async () => { throw Error(); }); assert.equal(again.get(10), .15); now += 25 * 3600e3; assert.equal(again.get(10), undefined);
+  let tries = 0; const down = make(async () => { tries++; return Response.json({}, { status: 429 }); });
+  await down.load([1, 2, 3, 4, 5, 6].map(id => ({ id, name: 'x' }))); assert.equal(tries, 3); assert.equal(down.get(1), undefined);
+});
 test('themes: every one is complete and readable', () => {
   const css = fs.readFileSync(path.join(__dirname, '../src/renderer/css/themes.css'), 'utf8');
-  const backgrounds = fs.readFileSync(path.join(__dirname, '../src/main/app.cjs'), 'utf8').match(/BACKGROUNDS = (.*);/)[1];
-  const blocks = [...css.matchAll(/\[data-theme="(\w+)"\] \{([^}]*)\}/g)];
+  const frames = require('../src/main/themes.cjs');
+  const blocks = [...css.matchAll(/\[data-theme="(\w+)"\]\[data-mode="(\w+)"\] \{([^}]*)\}/g)];
   const light = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
   const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
   const store = new Store(path.join(temp(), 's.json'));
-  assert.equal(blocks.length, 14);
-  for (const [, name, body] of blocks) {
+  assert.equal(blocks.length, 24);
+  for (const [, name, mode, body] of blocks) {
     const c = Object.fromEntries([...body.matchAll(/--([\w-]+): (#\w{6});/g)].map(m => [m[1], m[2]]));
-    store.set({ theme: name });
-    assert.ok(backgrounds.includes(`${name}: '${c.frame}'`), name + ' window colour');
-    for (const [a, b, min] of [['text', 'panel', 7], ['text', 'raised', 7], ['muted', 'panel', 4.5], ['muted', 'frame', 4.5], ['on-accent', 'accent', 4.5], ['accent', 'panel', 3], ['bad', 'panel', 4.5], ['ok', 'panel', 3]]) assert.ok(ratio(c[a], c[b]) >= min, `${name} ${a} on ${b}: ${ratio(c[a], c[b]).toFixed(2)}`);
+    store.set({ theme: name, mode });
+    assert.equal(frames[name][mode], c.frame, name + ' window colour');
+    for (const [a, b, min] of [['text', 'panel', 7], ['text', 'raised', 7], ['muted', 'panel', 4.5], ['muted', 'frame', 4.5], ['on-accent', 'accent', 4.5], ['accent', 'panel', 3], ['bad', 'panel', 4.5], ['ok', 'panel', 4.5], ['ok', 'raised', 4.5], ['muted', 'raised', 4.5]]) assert.ok(ratio(c[a], c[b]) >= min, `${name} ${a} on ${b}: ${ratio(c[a], c[b]).toFixed(2)}`);
   }
 });
 test('translations: nine languages, same keys, same placeholders, same guide', async () => {

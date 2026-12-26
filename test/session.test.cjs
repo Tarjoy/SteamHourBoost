@@ -159,7 +159,7 @@ const cards = (...left) => left.map((remaining, i) => ({ id: i + 1, name: 'G' + 
 test('cards: need QR, use only real drops, and stop when a game is finished', async () => {
   const local = await setup('local');
   await assert.rejects(local.c.refreshCards(), { code: 'cards_need_qr' });
-  const { c, link, plays } = await setup('qr', { prepare: l => { l.cards = cards(2, 1, 0); } });
+  const { c, link, plays } = await setup('qr', { settings: { cardAdvance: false }, prepare: l => { l.cards = cards(2, 1, 0); } });
   await assert.rejects(c.startCards({ ids: [3] }), { code: 'cards_none' });
   await c.startCards({ ids: [1, 3, 2] });
   assert.deepEqual([c.cards.queue, plays()], [[1, 2], [[1]]]);
@@ -176,6 +176,46 @@ test('cards: the queue continues by itself only when that is switched on', async
   link.cards = cards(0, 0); await c.refreshCards();
   assert.deepEqual([c.session.status, c.events[0].code], ['idle', 'cards_finished']);
 });
+test('cards: the queue follows the chosen order, stars first, without skipped and refundable games', async () => {
+  const list = () => [[1, 1, 5], [2, 4, 9], [4, 2, 1]].map(([id, remaining, hours]) => ({ id, name: 'G' + id, remaining, hours, collected: 0, total: 5, refundable: id === 4 }));
+  const { c, store, link } = await setup('qr', { settings: { cardOrder: 'value' }, prepare: l => { l.cards = list(); } });
+  const price = { 1: .5, 2: .1, 4: 2 }; c.prices = { get: id => price[id], load: async () => {} };
+  const queue = async () => { await c.startCards({ ids: [2, 1, 4], mode: 'one' }); const q = [...c.cards.queue]; await c.stop(); return q; };
+  assert.deepEqual(await queue(), [1, 2], 'expensive first, refundable left out');
+  await c.updateSettings({ cardSkipNew: false }); assert.deepEqual(await queue(), [4, 1, 2]);
+  await c.updateSettings({ cardOrder: 'drops' }); assert.deepEqual(await queue(), [2, 4, 1]);
+  await c.updateSettings({ cardOrder: 'few' }); assert.deepEqual(await queue(), [1, 4, 2]);
+  await c.updateSettings({ cardOrder: 'hours' }); assert.deepEqual(await queue(), [2, 1, 4]);
+  store.toggleMark('priority', ID, 4); assert.deepEqual(await queue(), [4, 2, 1]);
+  store.toggleMark('skipped', ID, 4); assert.deepEqual(await queue(), [2, 1]);
+  await c.startCards({ ids: [4] }); assert.deepEqual(c.cards.current, [4], 'one game picked by hand always starts'); await c.stop(); void link;
+});
+test('cards: smart warms games up together, then collects one by one', async () => {
+  const make = (a, b) => [{ id: 1, name: 'G1', remaining: a, hours: 0, collected: 0, total: 5 }, { id: 2, name: 'G2', remaining: b, hours: 1.5, collected: 0, total: 5 }];
+  const { c, link, plays, world } = await setup('qr', { settings: { cardOrder: 'name', cardWarm: 2, cardMax: 0 }, prepare: l => { l.cards = make(1, 1); } });
+  await c.startCards({ ids: [1, 2], mode: 'smart' }); assert.deepEqual([c.cards.phase, plays().at(-1)], ['warm', [1, 2]]);
+  world.now += 1200e3; await c.refreshCards(); assert.equal(plays().length, 1, 'nothing restarts while warming up');
+  world.now += 900e3; await c.refreshCards(); assert.deepEqual([c.cards.phase, plays().at(-1)], ['drop', [2]]);
+  link.cards = make(1, 0); await c.refreshCards(); assert.deepEqual([c.cards.phase, plays().at(-1)], ['warm', [1]]);
+  world.now += 7300e3; await c.refreshCards(); assert.equal(c.cards.phase, 'drop');
+  link.cards = make(0, 0); await c.refreshCards(); assert.deepEqual([c.session.status, c.events[0].code], ['idle', 'cards_finished']);
+});
+test('cards: a game without drops is left after the chosen time', async () => {
+  const { c, plays, world } = await setup('qr', { settings: { cardOrder: 'name', cardMax: 5, cardAdvance: true }, prepare: l => { l.cards = cards(1, 1); } });
+  await c.startCards({ ids: [1, 2] }); world.now += 4 * 3600e3; await c.refreshCards(); assert.equal(plays().length, 1);
+  world.now += 3700e3; await c.refreshCards(); assert.deepEqual(plays().at(-1), [2]); assert.ok(c.events.some(e => e.code === 'card_gave_up')); await c.stop();
+});
+test('auto reply: only friends, only during a session, once in half an hour, never over the user', async () => {
+  const { c, link, world } = await setup('qr'), sent = []; link.reply = async (id, text) => { sent.push([id, text]); };
+  const write = async (id, friend = true) => { link.emit('message', { id, name: 'F' + id, friend }); await tick(); };
+  await c.updateSettings({ autoReply: true, autoReplyText: ' ' }); await c.start([1]); await write('a'); assert.equal(sent.length, 0, 'no text, no reply');
+  await c.updateSettings({ autoReplyText: 'AFK' }); await write('a'); await write('a'); await write('stranger', false); assert.deepEqual(sent, [['a', 'AFK']]);
+  world.now += 31 * 60e3; await write('a'); assert.equal(sent.length, 2);
+  link.emit('answered', 'b'); await write('b'); assert.equal(sent.length, 2, 'the user is talking to them');
+  assert.equal(c.snapshot().replies, 2);
+  await c.updateSettings({ autoReply: false }); await write('c'); await c.updateSettings({ autoReply: true }); await c.stop(); await write('d'); assert.equal(sent.length, 2);
+  await c.start([1]); link.reply = async () => { throw Error(); }; await write('e'); assert.equal(c.events[0].code, 'reply_failed'); await c.stop();
+});
 test('cards: a failed check keeps the last real numbers', async () => {
   const { c, link } = await setup('qr', { prepare: l => { l.cards = cards(2); } });
   link.badges = async () => { throw new AppError('network'); };
@@ -191,6 +231,13 @@ class FakeUser extends EventEmitter {
   getOwnedApps() { return [1]; } async getProductInfo() { return { apps: {} }; } async getUserOwnedApps() { throw Error('private'); } async getPersonas() {}
   webLogOn() { setTimeout(() => this.emit('webSession', 's', ['a=b'])); }
 }
+test('qr: when Steam replaces the code, the new one is shown', async () => {
+  const x = qr(); await x.link.connect();
+  x.session.emit('debug', 'poll response', { newClientId: '2', newChallengeUrl: 'https://s.team/q/2' }); await tick(5);
+  x.session.emit('debug', 'poll response', { hadRemoteInteraction: false }); await tick(5);
+  assert.deepEqual(x.log.filter(e => e[0] === 'qr'), [['qr', 'png:https://s.team/q/1'], ['qr', 'png:https://s.team/q/2']]);
+  x.link.close();
+});
 function qr({ start } = {}) {
   const session = new EventEmitter(), user = new FakeUser(), log = [];
   Object.assign(session, { startWithQR: start || (async () => ({ qrChallengeUrl: 'https://s.team/q/1' })), cancelLoginAttempt() { this.cancelled = true; }, refreshToken: 'SECRET-TOKEN' });
@@ -199,6 +246,18 @@ function qr({ start } = {}) {
   return { session, user, link, log, names: () => log.map(l => l[0]) };
 }
 const signIn = async x => { await x.link.connect(); x.session.emit('remoteInteraction'); x.session.emit('authenticated'); x.user.steamID = { getSteamID64: () => ID }; x.user.emit('loggedOn'); };
+test('QR: refundable games and incoming messages', async () => {
+  const x = qr(), day = 86400, now = Date.now() / 1000, seen = []; x.user.chat = new EventEmitter(); x.user.chat.sendFriendMessage = async (...a) => { seen.push(a); };
+  x.link.on('message', m => seen.push(m)); x.link.on('answered', id => seen.push(id));
+  await signIn(x);
+  x.user.licenses = [{ package_id: 1, time_created: now - 3 * day }, { package_id: 2, time_created: now - 20 * day }]; x.user.picsCache.packages = { 1: { packageinfo: { appids: [7] } }, 2: { packageinfo: { appids: [8] } } };
+  assert.deepEqual([...x.link.recentApps()], [7]);
+  x.user.users = { f1: { player_name: 'Ann' } }; x.user.myFriends = { f1: 3, f2: 2 };
+  const from = id => ({ steamid_friend: { getSteamID64: () => id }, message: 'private words' });
+  x.user.chat.emit('friendMessage', from('f1')); x.user.chat.emit('friendMessage', from('f2')); x.user.chat.emit('friendMessageEcho', from('f1')); await x.link.reply('f1', 'AFK');
+  assert.deepEqual(seen, [{ id: 'f1', name: 'Ann', friend: true }, { id: 'f2', name: '', friend: false }, 'f1', ['f1', 'AFK']]);
+  x.link.close();
+});
 test('QR: code, scan, approval, library', async () => {
   const x = qr();
   await signIn(x); x.user.emit('ownershipCached'); await tick();

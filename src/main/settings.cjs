@@ -5,12 +5,17 @@ const { randomUUID } = require('node:crypto');
 const { AppError } = require('./errors.cjs');
 const { isAppId } = require('./library.cjs');
 
+const THEMES = require('./themes.cjs');
+/** Themes up to 1.1.0 and what is closest to them now. */
+const OLD_THEMES = { midnight: 'aurora', rose: 'candy', amoled: 'mono', amethyst: 'grape', light: 'cobalt', crimson: 'cherry', forest: 'lime', sunset: 'ember', arctic: 'ocean', carbon: 'ember', neon: 'nebula', mocha: 'honey', sakura: 'candy' };
+
 const MAX_LISTS = 3, MAX_GAMES = 32, MAX_NAME = 40;
 const oneOf = (...values) => value => values.includes(value);
 const bool = value => typeof value === 'boolean';
 const SCHEMA = {
   language: ['', value => typeof value === 'string' && /^([a-z]{2})?$/.test(value)],
-  theme: ['midnight', oneOf('midnight', 'rose', 'amoled', 'ocean', 'amethyst', 'light', 'crimson', 'forest', 'sunset', 'arctic', 'carbon', 'neon', 'mocha', 'sakura')],
+  theme: ['aurora', oneOf(...Object.keys(THEMES))],
+  mode: ['dark', oneOf('dark', 'light', 'auto')],
   riskAccepted: [false, bool],
   greenNote: [false, bool],
   visibility: ['follow', oneOf('follow', 'hidden', 'online')],
@@ -21,9 +26,19 @@ const SCHEMA = {
   showTools: [false, bool],
   closeToTray: [false, bool],
   keepAwake: [true, bool],
+  checkUpdates: [true, bool],
+  updateSeen: ['', value => typeof value === 'string' && /^(\d{1,6}\.\d{1,6}\.\d{1,6})?$/.test(value)],
   stopAfter: [0, oneOf(0, 60, 120, 240, 480, 720, 1440)],
   cardCheck: [10, oneOf(5, 10, 15, 30)],
-  cardAdvance: [false, bool]
+  cardAdvance: [true, bool],
+  cardMode: ['one', oneOf('one', 'together', 'smart')],
+  cardOrder: ['value', oneOf('value', 'drops', 'few', 'hours', 'fresh', 'name')],
+  cardWarm: [3, oneOf(1, 2, 3, 5)],
+  cardMax: [10, oneOf(0, 5, 10, 20)],
+  cardSkipNew: [true, bool],
+  cardPrices: [true, bool],
+  autoReply: [false, bool],
+  autoReplyText: ['', value => typeof value === 'string' && value.length <= 300 && !/[^\P{Cc}\n]/u.test(value)]
 };
 
 function cleanName(value) {
@@ -49,12 +64,13 @@ function cleanGames(value) {
 class Store {
   constructor(file) {
     this.file = file;
-    this.data = { settings: {}, lists: {}, priority: {}, credited: {}, migrated: false, signedOut: false };
+    this.data = { settings: {}, lists: {}, priority: {}, skipped: {}, credited: {}, migrated: false, signedOut: false };
     try {
       const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (raw && typeof raw === 'object') for (const key of Object.keys(this.data)) if (typeof raw[key] === typeof this.data[key] && raw[key]) this.data[key] = raw[key];
     } catch { /* first run or damaged file */ }
-    const saved = this.data.settings;
+    const saved = { ...this.data.settings };
+    if (Object.hasOwn(OLD_THEMES, saved.theme)) { if (['light', 'sakura'].includes(saved.theme)) saved.mode = 'light'; saved.theme = OLD_THEMES[saved.theme]; }
     this.settings = Object.fromEntries(Object.entries(SCHEMA).map(([key, [fallback, valid]]) => [key, valid(saved[key]) ? saved[key] : fallback]));
   }
 
@@ -112,15 +128,19 @@ class Store {
     this.write();
   }
 
-  priority(steamId) {
-    const list = steamId && Object.hasOwn(this.data.priority, steamId) ? this.data.priority[steamId] : [];
+  priority(steamId) { return this.marked('priority', steamId); }
+  skipped(steamId) { return this.marked('skipped', steamId); }
+  marked(kind, steamId) {
+    const list = steamId && Object.hasOwn(this.data[kind], steamId) ? this.data[kind][steamId] : [];
     return Array.isArray(list) ? list.filter(isAppId) : [];
   }
 
-  togglePriority(steamId, id) {
-    if (!/^\d{17}$/.test(steamId || '') || !isAppId(id)) throw new AppError('generic');
-    const list = this.priority(steamId);
-    this.data.priority[steamId] = list.includes(id) ? list.filter(x => x !== id) : [...list, id];
+  /** A game is either first in line or left out, never both. */
+  toggleMark(kind, steamId, id) {
+    if (!['priority', 'skipped'].includes(kind) || !/^\d{17}$/.test(steamId || '') || !isAppId(id)) throw new AppError('generic');
+    const list = this.marked(kind, steamId), other = kind === 'priority' ? 'skipped' : 'priority';
+    this.data[kind][steamId] = list.includes(id) ? list.filter(x => x !== id) : [...list, id];
+    this.data[other][steamId] = this.marked(other, steamId).filter(x => x !== id);
     this.write();
   }
 

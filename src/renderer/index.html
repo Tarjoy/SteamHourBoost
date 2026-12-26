@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="aurora" data-mode="dark">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' shb: data:; base-uri 'none'; form-action 'none'">
@@ -20,6 +20,7 @@
     <button id="settings-button" class="iconbtn"></button>
     <div class="winctl"><button id="win-min"></button><button id="win-max"></button><button id="win-close" class="close"></button></div>
   </header>
+  <div id="update" class="update" role="status" hidden></div>
   <main id="main" class="main"></main>
   <footer class="dock">
     <div id="rack" class="rack" role="list"></div>
@@ -27,7 +28,7 @@
     <button id="dock-eye" class="iconbtn"></button>
     <div id="dock-actions" class="dock-actions"></div>
   </footer>
-  <div class="statusbar"><span id="status-text"></span><span class="signature">Developed by Tarjoy</span><span id="version"></span></div>
+  <div class="statusbar"><span id="status-text"></span><span class="signature">Developed by Tarjoy</span><button id="update-button" class="update-button" hidden></button><span id="version"></span></div>
 </div>
 <div id="popover" class="popover" hidden></div>
 <dialog id="modal" class="modal"></dialog>

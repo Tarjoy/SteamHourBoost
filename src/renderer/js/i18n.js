@@ -22,6 +22,8 @@ export const t = (key, values) => fill(current.ui[key] ?? en.ui[key] ?? key, val
 export const errorText = value => current.errors[value] ?? en.errors[value] ?? current.errors.generic;
 export const guide = () => current.guide;
 export const num = value => Number(value || 0).toLocaleString(code);
+/** Steam's market is asked in US dollars, so that is what is shown. */
+export const money = value => '≈ ' + Number(value).toLocaleString(code, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' });
 export const hours = minutes => (minutes ? t('hours', { n: (minutes / 60).toLocaleString(code, { maximumFractionDigits: minutes < 6000 ? 1 : 0 }) }) : t('never'));
 export const timeOf = value => (value ? new Date(value).toLocaleTimeString(code, { hour: '2-digit', minute: '2-digit' }) : '–');
 /** 45 s, 24 min, 3 h 05 min: for reading at a glance. */

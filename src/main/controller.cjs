@@ -8,7 +8,9 @@ const { MAX_GAMES } = require('./settings.cjs');
 const HIDDEN_PERSONAS = new Set([0, 7]);
 const idle = () => ({ kind: null, status: 'idle', reason: null, active: [], since: {}, seen: {}, startedAt: null, elapsed: 0, stopAt: null });
 const noConnection = () => ({ mode: null, status: 'disconnected', error: null, steamId: '', name: '', avatar: 0, qr: null, counts: null, coverage: null, updatedAt: null, runningApp: 0 });
-const noCards = () => ({ status: 'idle', error: null, games: [], updatedAt: null, progress: null, queue: [], current: [], start: {} });
+const noCards = () => ({ status: 'idle', error: null, games: [], updatedAt: null, progress: null, queue: [], current: [], start: {}, base: {}, phase: null, nextCheck: null });
+/** One automatic answer per friend in this time, and none to someone the user is talking to. */
+const REPLY_GAP = 30 * 60000;
 
 function normalizeIds(ids) {
   if (!Array.isArray(ids)) throw new AppError('generic');
@@ -19,9 +21,9 @@ function normalizeIds(ids) {
 }
 
 class Controller extends EventEmitter {
-  constructor({ store, makeLocal, makeQr, client, steamRoot, setClientHidden, tokens, fetchAvatar, playtimes = async () => new Map(), runLog = null, clock = Date.now, hideTimeout = 8000, creditWait = 3000, watchMs = 3000 }) {
+  constructor({ store, makeLocal, makeQr, client, steamRoot, setClientHidden, tokens, fetchAvatar, playtimes = async () => new Map(), runLog = null, prices = null, clock = Date.now, hideTimeout = 8000, creditWait = 3000, watchMs = 3000 }) {
     super();
-    Object.assign(this, { store, makeLocal, makeQr, client, steamRoot, setClientHidden, tokens, fetchAvatar, playtimes, runLog, clock, hideTimeout, creditWait, watchMs });
+    Object.assign(this, { store, makeLocal, makeQr, client, steamRoot, setClientHidden, tokens, fetchAvatar, playtimes, runLog, prices, clock, hideTimeout, creditWait, watchMs });
     this.connection = noConnection();
     this.library = [];
     this.byId = new Map();
@@ -34,6 +36,8 @@ class Controller extends EventEmitter {
     this.eventId = 0;
     this.link = null;
     this.avatarData = null;
+    this.talked = new Map();
+    this.replies = 0;
   }
 
   /* ---------- state ---------- */
@@ -42,7 +46,8 @@ class Controller extends EventEmitter {
     return {
       connection: { ...this.connection, blocked: this.blocked() }, revision: this.revision, selected: this.selected,
       session: { ...this.session, elapsed: this.elapsed(), now: this.clock() },
-      cards: { ...this.cards, priority: this.store.priority(steamId) },
+      cards: { ...this.cards, games: this.cards.games.map(g => ({ ...g, price: settings.cardPrices ? this.prices?.get(g.id) ?? null : null })), priority: this.store.priority(steamId), skipped: this.store.skipped(steamId) },
+      replies: this.replies,
       visibility: this.visibility, settings: { ...settings }, lists: this.store.lists(steamId), credited: this.store.credited(steamId),
       savedLogin: Boolean(this.tokens?.has()), events: this.events
     };
@@ -86,6 +91,8 @@ class Controller extends EventEmitter {
     }));
     link.on('dropped', live(code => { this.stop('stopped_error').then(() => this.log(code, 'error')); }));
     link.on('newItems', live(() => { clearTimeout(this.itemTimer); this.itemTimer = setTimeout(() => this.refreshCards().catch(() => {}), 5000); }));
+    link.on('message', live(message => this.onMessage(message)));
+    link.on('answered', live(id => this.talked.set(id, this.clock())));
     link.on('failed', live(code => this.onFailed(code)));
 
     try {
@@ -135,6 +142,7 @@ class Controller extends EventEmitter {
   }
 
   clearAccount() {
+    this.talked = new Map(); this.replies = 0;
     clearTimeout(this.itemTimer);
     const had = this.library.length;
     this.library = []; this.byId = new Map(); this.selected = []; this.cards = noCards(); this.avatarData = null; this.visibility = 'unknown';
@@ -214,6 +222,7 @@ class Controller extends EventEmitter {
     if ('stopAfter' in patch) this.armStop();
     if ('cardCheck' in patch) this.armCards();
     if ('pauseInGame' in patch) this.yieldToGame();
+    if ('cardPrices' in patch) this.loadPrices();
     if ('visibility' in patch) await this.trackVisibility();
     this.changed();
   }
@@ -379,12 +388,56 @@ class Controller extends EventEmitter {
     }
   }
 
+  /* ---------- automatic answer ---------- */
+  async onMessage({ id, name, friend }) {
+    const { autoReply, autoReplyText } = this.store.settings, text = autoReplyText.trim(), now = this.clock(), before = this.talked.get(id);
+    if (!friend || !autoReply || !text || this.session.status !== 'running') return;
+    this.talked.set(id, now);
+    if (before !== undefined && now - before < REPLY_GAP) return;
+    try { await this.link.reply(id, text); this.replies++; this.log('auto_replied', 'success', { names: [name || 'Steam'] }); }
+    catch { this.talked.delete(id); this.log('reply_failed', 'error', { names: [name || 'Steam'] }); }
+  }
+
   /* ---------- trading cards ---------- */
   assertCards() {
     if (this.link?.mode !== 'qr') throw new AppError('cards_need_qr');
     if (!['ready', 'loading'].includes(this.connection.status)) throw new AppError('not_ready');
   }
-  clearQueue() { Object.assign(this.cards, { queue: [], current: [], start: {} }); }
+  clearQueue() { Object.assign(this.cards, { queue: [], current: [], start: {}, phase: null, nextCheck: null }); }
+
+  loadPrices() {
+    if (!this.prices || !this.store.settings.cardPrices || this.pricing === this.cards) return;
+    const cards = this.pricing = this.cards;
+    this.prices.load(cards.games.filter(g => g.remaining > 0), { live: () => this.cards === cards && this.store.settings.cardPrices, onPrice: () => this.changed() })
+      .finally(() => { if (this.pricing === cards) this.pricing = null; });
+  }
+
+  /** Starred games first, then the order from the settings. Ties keep the order they came in. */
+  sortCards(ids) {
+    const games = new Map(this.cards.games.map(g => [g.id, g])), stars = this.store.priority(this.connection.steamId), { cardOrder } = this.store.settings;
+    const star = id => { const i = stars.indexOf(id); return i < 0 ? stars.length : i; }, of = id => games.get(id), price = id => this.prices?.get(id) ?? 0;
+    const by = { value: (a, b) => price(b) - price(a) || of(b).hours - of(a).hours, drops: (a, b) => of(b).remaining - of(a).remaining, few: (a, b) => of(a).remaining - of(b).remaining, hours: (a, b) => of(b).hours - of(a).hours, fresh: (a, b) => of(a).hours - of(b).hours, name: (a, b) => of(a).name.localeCompare(of(b).name) };
+    return [...ids].sort((a, b) => star(a) - star(b) || by[cardOrder](a, b));
+  }
+
+  /** Remembers the playtime of games that join the session. */
+  joinCards(next, current) { for (const id of next) if (!current.includes(id)) this.cards.base[id] = this.cards.games.find(g => g.id === id)?.hours ?? 0; }
+
+  /**
+   * Which games of the queue run now. 'smart' follows the way many accounts get drops: Steam only starts dropping
+   * after a few hours in a game, so games below that run together first and then each one drops its cards alone.
+   */
+  pickCards(queue, mode) {
+    if (mode === 'together') return { phase: 'drop', next: queue.slice(0, MAX_GAMES) };
+    if (mode !== 'smart') return { phase: 'drop', next: queue.slice(0, 1) };
+    // Steam writes playtime late, so time played in this session is added to what a game had when it joined.
+    const { session } = this, cards = session.kind === 'cards', games = new Map(this.cards.games.map(g => [g.id, g.hours]));
+    const hours = id => Math.max(games.get(id), cards && session.active.includes(id) ? (this.cards.base[id] ?? 0) + (this.elapsed() - (session.since[id] || 0)) / 3600 : 0);
+    const warm = queue.filter(id => hours(id) >= this.store.settings.cardWarm);
+    if (!warm.length) return { phase: 'warm', next: queue.slice(0, MAX_GAMES) };
+    const stay = this.cards.phase === 'drop' && warm.find(id => this.cards.current.includes(id));
+    return { phase: 'drop', next: [stay || warm[0]] };
+  }
 
   async refreshCards() {
     this.assertCards();
@@ -398,6 +451,7 @@ class Controller extends EventEmitter {
       const dropped = games.filter(g => { const old = cards.games.find(o => o.id === g.id); return old && old.remaining > g.remaining; });
       this.patch('cards', { status: 'ready', error: null, games, updatedAt: this.clock(), progress: null });
       for (const game of dropped) this.log('card_dropped', 'success', { names: [game.name], left: game.remaining });
+      this.loadPrices();
       await this.advanceCards();
     } catch (error) {
       if (this.cards !== cards) return;
@@ -406,24 +460,29 @@ class Controller extends EventEmitter {
     }
   }
 
-  /** mode 'one' plays the first game of the queue, 'together' up to 32 at once. */
+  /** Starting one game by name always works; a queue leaves out skipped and still refundable games. */
   async startCards({ ids, mode = 'one' } = {}) {
     this.assertCards();
     if (this.session.status !== 'idle') throw new AppError('session_active');
     this.assertReady();
     if (!Array.isArray(ids) || ids.length > 5000) throw new AppError('generic');
     const games = new Map(this.cards.games.map(g => [g.id, g]));
-    const queue = [...new Set(ids.map(Number))].filter(id => games.get(id)?.remaining > 0);
+    const skipped = this.store.skipped(this.connection.steamId), alone = ids.length === 1, held = id => !alone && (skipped.includes(id) || (this.store.settings.cardSkipNew && games.get(id).refundable));
+    const queue = this.sortCards([...new Set(ids.map(Number))].filter(id => games.get(id)?.remaining > 0 && !held(id)));
     if (!queue.length) throw new AppError('cards_none');
-    const current = queue.slice(0, mode === 'together' ? MAX_GAMES : 1);
-    Object.assign(this.cards, { queue, current, mode, start: Object.fromEntries(queue.map(id => [id, games.get(id).remaining])) });
+    const { phase, next: current } = this.pickCards(queue, mode);
+    this.cards.base = {};
+    this.joinCards(current, []);
+    Object.assign(this.cards, { queue, current, mode, phase, start: Object.fromEntries(queue.map(id => [id, games.get(id).remaining])) });
     await this.run('cards', current);
   }
 
   armCards() {
     clearInterval(this.cardTimer);
     if (this.session.kind !== 'cards' || this.session.status !== 'running') return;
-    this.cardTimer = setInterval(() => this.refreshCards().catch(() => {}), this.store.settings.cardCheck * 60000);
+    const every = this.store.settings.cardCheck * 60000, plan = () => { this.cards.nextCheck = this.clock() + every; };
+    plan();
+    this.cardTimer = setInterval(() => { plan(); this.refreshCards().catch(() => {}); }, every);
   }
 
   /** Finished games leave the session. Moving on to the next game needs the user's opt-in. */
@@ -431,12 +490,22 @@ class Controller extends EventEmitter {
     const { cards, session } = this;
     if (session.kind !== 'cards' || session.status !== 'running') return;
     const left = new Map(cards.games.map(g => [g.id, g.remaining]));
-    const done = cards.current.filter(id => !(left.get(id) > 0));
-    if (!done.length) return;
+    const { cardMax, cardAdvance } = this.store.settings, played = id => this.elapsed() - (session.since[id] || 0);
+    const done = cards.current.filter(id => !(left.get(id) > 0)), stuck = cards.current.filter(id => cardMax && !done.includes(id) && played(id) >= (cardMax + (cards.mode === 'smart' ? this.store.settings.cardWarm : 0)) * 3600);
     for (const id of done) this.log('card_game_done', 'success', { names: this.names([id]) });
-    cards.queue = cards.queue.filter(id => left.get(id) > 0);
+    for (const id of stuck) this.log('card_gave_up', 'info', { names: this.names([id]), hours: cardMax });
+    cards.queue = cards.queue.filter(id => left.get(id) > 0 && !stuck.includes(id));
+    done.push(...stuck);
+    if (cards.mode === 'smart' && cards.queue.length) {
+      const { phase, next } = this.pickCards(cards.queue, 'smart');
+      if (next.join() === cards.current.join()) { if (cards.phase !== phase) this.patch('cards', { phase }); return; }
+      this.joinCards(next, cards.current);
+      Object.assign(cards, { phase, current: next });
+      return this.run('cards', next);
+    }
+    if (!done.length) return;
     const staying = cards.current.filter(id => !done.includes(id));
-    const next = this.store.settings.cardAdvance ? cards.queue.slice(0, cards.mode === 'together' ? MAX_GAMES : 1) : staying;
+    const next = cardAdvance ? cards.queue.slice(0, cards.mode === 'together' ? MAX_GAMES : 1) : staying;
     if (!next.length) return this.stop(cards.queue.length ? 'cards_waiting' : 'cards_finished');
     cards.current = next;
     await this.run('cards', next);

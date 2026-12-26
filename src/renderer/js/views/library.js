@@ -1,4 +1,4 @@
-import { cover, h, iconButton, searchKey, select, tabs } from '../dom.js';
+import { cover, h, iconButton, idTag, searchField, searchKey, select, tabs } from '../dom.js';
 import { icon } from '../icons.js';
 import { hours, num, t } from '../i18n.js';
 import { act, store } from '../store.js';
@@ -9,7 +9,7 @@ const TESTS = {
   all: () => true, games: i => i.kind === 'game', software: i => i.kind === 'software',
   installed: i => i.installed, missing: i => !i.installed, selected: i => store.state.selected.includes(i.id)
 };
-const GAP = 16, MIN = 136, TEXT = 46;
+const GAP = 16, MIN = 136, TEXT = 54;
 let keys = new Map(), parts = null, frame = 0, lookupTimer = 0, lookupKey = '';
 
 export const focusSearch = () => parts?.input.focus();
@@ -33,13 +33,13 @@ function visible() {
 
 export function render(root) {
   keys = new Map();
-  const input = h('input', { type: 'search', placeholder: t('search'), 'aria-label': t('search'), value: ui.query, oninput: event => { ui.query = event.target.value; parts.scroll.scrollTop = 0; update(); } });
+  const search = searchField(t('search'), ui.query, value => { ui.query = value; parts.scroll.scrollTop = 0; update(); }), input = search.querySelector('input');
   const bar = h('div.gap'), refresh = iconButton('arrows-clockwise', t('refresh'), () => act('refresh'));
   const sort = select([['name', t('s_name')], ['most', t('s_most')], ['least', t('s_least')]], ui.sort, value => { ui.sort = value; parts.scroll.scrollTop = 0; update(); }, t('sort'));
   const grid = h('div.grid', { role: 'group', 'aria-label': t('library') });
   const scroll = h('div.scroll', { onscroll: schedule }, grid);
   parts = { input, bar, refresh, grid, scroll, note: h('div'), tiles: new Map(), items: [] };
-  root.replaceChildren(h('div.view', h('div.toolbar', h('label.field', icon('magnifying-glass', 16), input), bar, h('span.gap'), sort, refresh), parts.note, scroll));
+  root.replaceChildren(h('div.view', h('div.toolbar', search, bar, h('span.gap'), sort, refresh), parts.note, scroll));
   new ResizeObserver(schedule).observe(scroll);
   update();
 }
@@ -94,7 +94,7 @@ function tile(item) {
   if (tag) box.append(h('span.tag', { title: tag[1] }, icon(tag[0], 14)));
   box.append(h('span.tick', icon('check', 14)));
   return h('button.tile', { type: 'button', title: item.name + (tag ? '\n' + tag[1] : ''), onclick: () => toggleGame(item.id), oncontextmenu: event => { event.preventDefault(); act('openStore', item.id); } },
-    box, h('b', item.name), h('small', h('span', hours(item.minutes)), h('span', item.id)));
+    box, h('b', item.name), h('small', h('span', hours(item.minutes)), idTag(item.id)));
 }
 
 function empty() {
@@ -119,6 +119,6 @@ function lookup(id) {
     if (lookupKey !== id || ui.query.trim() !== id || !parts.scroll.isConnected) return;
     if (!result.ok || !result.value) { parts.scroll.replaceChildren(h('div.empty', h('h2', t('lookup_none', { id })))); return; }
     parts.scroll.replaceChildren(h('div.lookup', cover(h('span.cover'), result.value.id, result.value.name),
-      h('div', h('h2', result.value.name), h('p.muted', t('lookup_not_owned')), h('button.btn', { onclick: () => act('openStore', result.value.id) }, icon('arrow-square-out', 16), t('open_store')))));
+      h('div', h('h2', result.value.name), idTag(result.value.id), h('p.muted', t('lookup_not_owned')), h('button.btn', { onclick: () => act('openStore', result.value.id) }, icon('arrow-square-out', 16), t('open_store')))));
   }, 350);
 }

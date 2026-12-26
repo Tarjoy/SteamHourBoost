@@ -19,7 +19,7 @@ app.on('browser-window-created', (_event, w) => { w.show = () => { w.setPosition
 fs.rmSync(shots, { recursive: true, force: true });
 fs.mkdirSync(shots, { recursive: true });
 const finish = code => { clearTimeout(limit); app.exit(code); };
-const limit = setTimeout(() => { console.error('FAIL timed out'); finish(1); }, 90000);
+const limit = setTimeout(() => { console.error('FAIL timed out'); finish(1); }, 110000);
 process.on('unhandledRejection', error => { console.error('FAIL', error); finish(1); });
 
 const { Store } = require('../../src/main/settings.cjs');
@@ -49,7 +49,7 @@ let persona = 7;
 const client = { status: async () => ({ alive: true, accountId: Number(BigInt(ID) - 76561197960265728n), persona, runningApp: 0 }), close() {} };
 
 require('../../src/main/app.cjs').boot({
-  store, client, controller: { makeLocal: () => new Link('local'), makeQr: () => new Link('qr'), setClientHidden: async () => { persona = 7; }, fetchAvatar: async () => null, runLog: { mark: async () => {}, read: async () => new Map(items.slice(0, 40).map(i => [i.id, i.id !== Link.dropped])) } },
+  store, client, updateFetch: async () => { if (!Link.latest) throw Error('offline'); return Response.json({ tag_name: Link.latest }); }, controller: { makeLocal: () => new Link('local'), makeQr: () => new Link('qr'), setClientHidden: async () => { persona = 7; }, fetchAvatar: async () => null, prices: { get: id => ({ 400: .12, 391540: .15, 1145360: .06, 105600: .07, 413150: .09, 730: .31 })[id] ?? .05, load: async () => {} }, runLog: { mark: async () => {}, read: async () => new Map(items.slice(0, 40).map(i => [i.id, i.id !== Link.dropped])) } },
   ready: async ({ controller, window: win }) => {
     const errors = [];
     win.webContents.on('console-message', e => { if (e.level === 'error' && !e.message.includes('404')) errors.push(e.message); });
@@ -118,32 +118,40 @@ require('../../src/main/app.cjs').boot({
       assert.ok(!(await js(`return document.documentElement.outerHTML`)).includes('SECRET'));
     });
     await step('card table: sort, priority, run, drop', async () => {
-      await click('CardBoost', '#nav'); await until(`$$('.table .tr').length>5`, 'rows'); await js(`$$('.table .star')[2].click()`); await wait(1200); await shot('14-cards');
-      await js(`$('.view > .toolbar:last-child .primary').click()`); await until(`$('.dock.running')`, 'running');
-      const id = controller.cards.current[0]; Link.drops = { [id]: 0 }; await controller.refreshCards(); await until(`$('.dock.idle')`, 'stops after last drop'); await shot('15-cards-done');
+      await click('CardBoost', '#nav'); await until(`$$('.table .tr').length>5`, 'rows'); await js(`$$('.table .star')[2].click()`); await click('Card settings'); await until("$('#modal').open", 'card settings'); await shot('14-card-settings'); await click('Close', '#modal'); await js(`$('.table .tr-end .iconbtn').click()`); await until("[...document.querySelectorAll('.tabs button')].some(b=>b.textContent.startsWith('Skipped'))", 'skipped tab'); controller.store.toggleMark('skipped', ID, controller.store.skipped(ID)[0]); controller.changed(); await wait(1200); await shot('14-cards');
+      await js(`$('.view > .toolbar:last-child .primary').click()`); await until(`$('.dock.running')`, 'running'); await until(`$('.farm.working .plant')`, 'farm'); await wait(900); await shot('15-farm');
+      const id = controller.cards.current[0]; await controller.stop();
+      const many = controller.cards.games.filter(g => g.remaining).map(g => g.id); await controller.startCards({ ids: many, mode: 'together' }); await wait(900); await shot('15-farm-many'); await controller.stop(); const big = controller.cards.games.find(g => g.id === 730) ; await controller.startCards({ ids: [big.id] }); Link.drops = { 730: big.remaining - 1 }; await controller.refreshCards(); await until(`$('.plant.ripe')`, 'a dropped card is ripe'); await wait(900); await shot('15-farm-ripe'); await controller.stop(); await controller.startCards({ ids: [id] }); Link.drops = { [id]: 0 }; await controller.refreshCards(); await until(`$('.dock.idle')`, 'stops after last drop'); await shot('15-cards-done');
     });
     await step('all themes', async () => {
       await js(`$('#settings-button').click()`);
-      for (const theme of ['rose', 'amoled', 'ocean', 'amethyst', 'light', 'crimson', 'forest', 'sunset', 'arctic', 'carbon', 'neon', 'mocha', 'sakura', 'midnight']) { await controller.updateSettings({ theme }); await shot('20-theme-' + theme); }
-      await click('Library', '#nav'); for (const theme of ['sunset', 'neon', 'forest', 'sakura']) { await controller.updateSettings({ theme }); await shot('22-library-' + theme); } await controller.updateSettings({ theme: 'light' }); await shot('21-light-library'); await click('CardBoost', '#nav'); await shot('21-light-cards'); await click('HourBoost', '#nav'); await shot('21-light-boost');
-      await controller.updateSettings({ theme: 'midnight' });
+      for (const theme of Object.keys(require('../../src/main/themes.cjs'))) for (const mode of ['light', 'dark']) { await controller.updateSettings({ theme, mode }); await shot('20-theme-' + theme + '-' + mode); }
+      await click('Library', '#nav'); for (const theme of ['tropic', 'nebula']) { await controller.updateSettings({ theme }); await shot('22-library-' + theme); } await controller.updateSettings({ theme: 'cobalt', mode: 'light' }); await shot('21-light-library'); await click('CardBoost', '#nav'); await shot('21-light-cards'); await click('HourBoost', '#nav'); await shot('21-light-boost');
+      await controller.updateSettings({ theme: 'aurora', mode: 'dark' });
+    });
+    await step('search can be emptied with one click, IDs are labelled', async () => {
+      await click('Library', '#nav'); await type('portal'); assert.equal(await js("return $('.wipe').hidden"), false); assert.equal(await js("return $('.tile .idtag').textContent"), 'ID 400'); await shot('23-search'); await js("$('.wipe').click()"); await wait(100); assert.deepEqual(await js("return [$('.field input').value,$('.wipe').hidden,$$('.tile').length>5]"), ['', true, true]);
+    });
+    await step('auto reply: on, off, own text', async () => {
+      await click('Home', '#nav'); await until("$('.reply .switch')&&!$('.reply .switch').disabled", 'reply box'); await js("$('.reply .switch').click()"); await until("$('.reply.on')", 'on'); assert.equal(store.settings.autoReplyText.length > 5, true, 'starts with an example');
+      await js("const i=$('.reply input');i.value='Brb';i.dispatchEvent(new Event('change'))"); await wait(80); assert.equal(store.settings.autoReplyText, 'Brb'); await js("$('.reply .switch').click()"); await until("!$('.reply.on')", 'off'); await controller.updateSettings({ autoReplyText: '' });
     });
     const owned = items.filter(i => i.access !== 'unverified');
     await step('home: wheel with 1, 6, 12 and 32 games, idle and running, in dark and light', async () => {
       await click('Home', '#nav');
-      for (const [n, theme] of [[1, 'midnight'], [6, 'midnight'], [12, 'ocean'], [32, 'midnight'], [6, 'light']]) {
-        await controller.updateSettings({ theme }); controller.select(owned.slice(0, n).map(i => i.id)); await wait(400); await shot(`17-home-idle-${n}-${theme}`);
+      for (const [n, theme, mode = 'dark'] of [[1, 'aurora'], [6, 'nebula'], [12, 'tropic'], [32, 'aurora'], [6, 'candy', 'light']]) {
+        await controller.updateSettings({ theme, mode }); controller.select(owned.slice(0, n).map(i => i.id)); await wait(400); await shot(`17-home-idle-${n}-${theme}`);
         await controller.start(owned.slice(0, n).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await wait(400);
         const box = await js("const s=$('.stage').getBoundingClientRect();return $$('.seat .cover').every(c=>{const r=c.getBoundingClientRect();return r.left>=s.left-2&&r.right<=s.right+2&&r.top>=s.top-2&&r.bottom<=s.bottom+2})"); assert.ok(box, n + ' covers stay inside');
         await shot(`18-home-${n}-${theme}`); await controller.stop();
       }
-      await controller.updateSettings({ theme: 'midnight' });
+      await controller.updateSettings({ theme: 'aurora', mode: 'dark' });
     });
     await step('pictures for the READMEs', async () => {
       const go = i => js(`$$('#nav button')[${i}].click()`);
       for (const language of ['en', 'tr']) {
-        await controller.updateSettings({ language, theme: 'midnight' }); controller.select(items.slice(0, 8).map(i => i.id)); await wait(3000);
-        await go(1); await wait(500); await shot('doc-' + language + '-library'); await go(3); await wait(300); await shot('doc-' + language + '-cards');
+        await controller.updateSettings({ language, theme: 'aurora', mode: 'dark' }); controller.select(items.slice(0, 8).map(i => i.id)); await wait(3000);
+        await go(1); await wait(500); await shot('doc-' + language + '-library'); Link.drops = {}; await controller.refreshCards(); await controller.startCards({ ids: [413150, 105600, 1145360, 391540, 220, 400], mode: 'together' }); Link.drops = { 413150: 0 }; controller.cards.nextCheck -= 240000; await go(3); await wait(900); await shot('doc-' + language + '-cards'); await controller.stop();
         await controller.start(items.slice(0, 8).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await go(0); await wait(700); await shot('doc-' + language + '-home');
         await go(2); await wait(400); await shot('doc-' + language + '-hourboost'); await controller.stop(); await js(`$('#settings-button').click()`); await wait(300); await shot('doc-' + language + '-themes');
       }
@@ -162,6 +170,18 @@ require('../../src/main/app.cjs').boot({
         }
       }
       assert.deepEqual(bad, []);
+    });
+    await step('update notice: shown once per version, link stays, manual check answers', async () => {
+      await controller.updateSettings({ language: 'en' }); await js("$('#settings-button').click()"); if (!(await js("return Boolean($('.settings'))"))) await js("$('#settings-button').click()"); await until("$('.settings')", 'settings');
+      assert.equal(await js("return $('#update').hidden&&$('#update-button').hidden"), true);
+      await click('Check now'); await until("$('#toasts').textContent.includes('GitHub could not')", 'failure is not shown as up to date');
+      Link.latest = 'v' + require('../../package.json').version; await click('Check now'); await until("$('#toasts').textContent.includes('latest version')", 'up to date');
+      Link.latest = 'v99.0.0'; await click('Check now'); await until("!$('#update').hidden", 'bar');
+      const over = [];
+      for (const language of ['tr', 'de', 'fr', 'es', 'pt', 'ru', 'zh', 'ja', 'en']) { await controller.updateSettings({ language }); await wait(60); if (await js("return $$('.update,.update .btn,.statusbar').some(n=>n.scrollWidth>n.clientWidth+1||n.getBoundingClientRect().right>innerWidth)")) over.push(language); if (language === 'tr') await shot('40-update-tr'); }
+      assert.deepEqual(over, []);
+      await controller.updateSettings({ mode: 'light' }); await click('Home', '#nav'); await shot('41-update-light'); await controller.updateSettings({ theme: 'aurora', mode: 'dark' });
+      await click('Later', '#update'); await until("$('#update').hidden", 'bar closes'); assert.equal(store.settings.updateSeen, '99.0.0'); assert.equal(await js("return $('#update-button').hidden"), false); await shot('42-update-link');
     });
     await step('no script errors', async () => assert.deepEqual(errors, []));
     console.log(done + ' steps passed'); finish(process.exitCode || 0);

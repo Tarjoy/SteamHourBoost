@@ -1,4 +1,4 @@
-import { h, thumb } from '../dom.js';
+import { h, thumb, toggle } from '../dom.js';
 import { icon } from '../icons.js';
 import { clock, hours, span, t, timeOf } from '../i18n.js';
 import { act, elapsed, playedFor, store } from '../store.js';
@@ -31,7 +31,7 @@ function ticks() {
   return svg;
 }
 
-/** The running games ride around the clock, always upright. */
+/** The running games stand on a turning dial around the clock: near ones pass in front, far ones behind. */
 function wheel(ids, centre) {
   const size = ids.length <= 8 ? 'few' : ids.length <= 16 ? 'some' : ids.length <= 24 ? 'many' : 'full';
   const seats = ids.length ? ids.map((id, i) => {
@@ -41,7 +41,7 @@ function wheel(ids, centre) {
     return seat;
   }) : Array.from({ length: 8 }, (_, i) => { const seat = h('div.seat', h('span.cover.vacant')); seat.style.setProperty('--at', i / 8 + 'turn'); return seat; });
   const ring = ticks();
-  return { ring, node: h('div.wheel', { class: size }, h('div.orbit', seats), ring, h('div.hub', centre)) };
+  return { ring, node: h('div.wheel', { class: size }, h('div.aura'), h('div.floor', h('div.wave'), h('div.wave.late'), h('div.beam'), ring, h('div.orbit', seats)), h('div.hub', centre), h('div.pops', { 'aria-hidden': 'true' })) };
 }
 
 export function render(root) {
@@ -53,8 +53,8 @@ export function render(root) {
     centre = [time, state];
     side = [h('header', h('h1', t(session.status === 'running' ? 'now_running' : session.status === 'paused' ? 'ss_paused_' + session.reason : 'ss_starting')), note), facts,
       h('div.playing', ids.map(id => {
-        const played = h('b.num'), status = h('div'), row = h('div.row', thumb(id, nameOf(id)), h('div.grow', h('b', nameOf(id)), status), played);
-        rows.set(id, { played, status, seen: null });
+        const played = h('b.num'), total = h('small'), status = h('div'), bar = h('span.minute', h('i')), row = h('div.row.now', thumb(id, nameOf(id)), h('div.grow', h('b', { title: nameOf(id) }, nameOf(id)), status), h('div.sum', played, total), bar);
+        rows.set(id, { played, total, status, bar, seen: null });
         return row;
       }))];
   } else {
@@ -66,9 +66,45 @@ export function render(root) {
         h('button.btn.small', { disabled: !ready || !usable(list).length, onclick: async () => { if (await act('select', usable(list))) await startBoost(usable(list)); } }, icon('play-fill', 12), t('start')))))];
   }
   const dial = wheel(ids, centre);
-  parts = { time, state, facts, note, rows, lines: [...dial.ring.children], lit: -1, facted: '' };
-  root.replaceChildren(h('div.view', h('div.home', { class: session.status }, h('div.stage', dial.node), h('div.side', side))));
+  parts = { reply: null, pops: dial.node.querySelector('.pops'), floor: dial.node.querySelector('.floor'), minute: Math.floor(elapsed() / 60), time, state, facts, note, rows, lines: [...dial.ring.children], lit: -1, facted: '' };
+  root.replaceChildren(h('div.view', h('div.home', { class: session.status }, h('div.stage', dial.node), h('div.side', h('div.side-scroll', side), replyBox()))));
   update();
+}
+
+/** Answers friends while a session runs. The text is the user's own; without one nothing is ever sent. */
+function replyBox() {
+  const { settings } = store.state, input = h('input', { type: 'text', maxlength: '300', value: settings.autoReplyText, placeholder: t('reply_example'), 'aria-label': t('reply_text') }), hint = h('p');
+  let timer = 0;
+  const save = () => { clearTimeout(timer); const text = input.value.trim(); if (text !== store.state.settings.autoReplyText) return act('settings', { autoReplyText: text }); };
+  const flip = toggle(settings.autoReply, t('reply'), async next => {
+    if (next && !input.value.trim()) input.value = t('reply_example');
+    await save();
+    act('settings', { autoReply: next });
+  }, true);
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 700); });
+  input.addEventListener('change', save);
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') input.blur(); });
+  queueMicrotask(() => { if (parts) parts.reply = { input, hint, flip, box }; update(); });
+  const box = h('section.reply', h('header', icon('chat-circle-dots', 20), h('h2', t('reply')), flip), h('div.field', input), hint);
+  return box;
+}
+function updateReply(set) {
+  const { settings, connection, session, replies } = store.state, { input, hint, flip, box } = parts.reply, qr = connection.mode === 'qr';
+  flip.setAttribute('aria-checked', String(settings.autoReply && qr));
+  flip.disabled = input.disabled = !qr;
+  box.classList.toggle('on', settings.autoReply && qr);
+  if (document.activeElement !== input && settings.autoReplyText && input.value !== settings.autoReplyText) input.value = settings.autoReplyText;
+  set(hint, !qr ? t('reply_qr') : !settings.autoReply ? t('reply_hint') : session.status !== 'running' ? t('reply_ready') : t('reply_on', { n: replies }));
+}
+
+/** Every full minute each game has really earned one: the dial lights up and says so. */
+function celebrate() {
+  const pop = h('b', '+' + t('minutes', { n: 1 }));
+  parts.pops.replaceChildren(pop);
+  parts.floor.classList.remove('flash');
+  void parts.floor.offsetWidth;
+  parts.floor.classList.add('flash');
+  setTimeout(() => pop.remove(), 2600);
 }
 
 /** Runs twice a second and only touches what moved. */
@@ -77,11 +113,17 @@ export function update() {
   const { session, credited } = store.state, seconds = elapsed(), busy = session.status !== 'idle';
   const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   const lit = busy ? Math.floor(seconds % 60) : -1;
+  if (parts.reply) updateReply(set);
+  const minute = Math.floor(seconds / 60);
+  if (minute !== parts.minute) { if (session.status === 'running' && minute === parts.minute + 1) celebrate(); parts.minute = minute; }
   if (lit !== parts.lit) { parts.lit = lit; parts.lines.forEach((line, i) => line.classList.toggle('lit', i <= lit)); }
   set(parts.time, clock(seconds));
   set(parts.state, t('slots', { n: session.active.length }));
   for (const [id, row] of parts.rows) {
-    set(row.played, span(playedFor(id)));
+    const played = playedFor(id), known = store.byId.get(id)?.minutes;
+    set(row.played, span(played));
+    set(row.total, known === undefined ? '' : t('steam_total', { h: hours(known + Math.floor(played / 60)) }));
+    row.bar.style.setProperty('--m', session.status === 'running' ? ((played % 60) / 60).toFixed(3) : 0);
     const seen = session.status + session.seen[id];
     if (seen !== row.seen) { row.seen = seen; row.status.replaceChildren(session.status === 'running' ? runState(id) : h('span.status.wait', t(session.status === 'paused' ? 'c_paused' : 'ss_starting'))); }
   }

@@ -4,6 +4,7 @@ import { clock, eventText, languages, num, setLanguage, t, timeOf } from './i18n
 import { act, connected, elapsed, setLibrary, setState, store } from './store.js';
 import { closePopover, openPopover, refreshPopover, toast } from './overlay.js';
 import { greenNote, startBoost, toggleGame } from './actions.js';
+import { updateFarm } from './farm.js';
 import * as home from './views/home.js';
 import * as library from './views/library.js';
 import * as connect from './views/connect.js';
@@ -28,7 +29,7 @@ export function go(view) { store.view = view; closePopover(); render(true); }
 
 /** What each page depends on; a page is rebuilt only when this changes, so typing and scrolling survive updates. */
 function signature(name) {
-  const { state: s } = store, base = [name, document.documentElement.lang, s.revision];
+  const { state: s } = store, base = [name, document.documentElement.lang, document.documentElement.dataset.mode, s.revision];
   if (name === 'connect') return JSON.stringify([...base, s.connection.status, s.connection.error, s.connection.mode, Boolean(s.connection.qr), s.savedLogin]);
   if (name === 'home') return JSON.stringify([...base, s.session.status, s.session.active, s.session.status === 'idle' && [s.selected, s.lists, s.connection.status]]);
   if (name === 'boost') return JSON.stringify([...base, s.selected, s.session.status, s.session.active, s.session.seen, s.session.stopAt, s.lists, s.events[0]?.at, s.settings.stopAfter]);
@@ -49,6 +50,7 @@ function render(force = false) {
   $('settings-button').setAttribute('aria-pressed', String(store.view === 'settings'));
   account();
   dock();
+  updateNotice();
   refreshPopover();
 }
 
@@ -116,7 +118,7 @@ function dock() {
   $('status-text').textContent = t('st_' + c.status) + (c.counts && c.steamId ? '. ' + t('counts', { games: num(c.counts.games), software: num(c.counts.software) }) : '');
   tick();
 }
-function tick() { if (!store.state) return; $('dock-time').textContent = clock(elapsed()); if (shown === 'home') home.update(); }
+function tick() { if (!store.state) return; $('dock-time').textContent = clock(elapsed()); if (shown === 'home') home.update(); else if (shown === 'cards' && store.state.session.kind === 'cards') updateFarm(); }
 
 function chrome() {
   for (const [id, glyph, key, method] of [['win-min', 'minus', 'minimize', 'minimize'], ['win-max', store.maximized ? 'corners-in' : 'square', store.maximized ? 'restore' : 'maximize', 'toggleMaximize'], ['win-close', 'x', 'close', 'close']]) {
@@ -132,12 +134,31 @@ function chrome() {
   window.shb.trayLabels([t('tray_open'), t('stop'), t('tray_quit')]);
 }
 
+/** A newer version: a bar until it is dismissed once, then only the small link next to the version number. */
+function updateNotice() {
+  const { update } = store, open = () => { act('settings', { updateSeen: update }); act('openLink', 'update'); };
+  const bar = $('update'), show = Boolean(update) && store.state.settings.updateSeen !== update, key = [update, show, document.documentElement.lang].join('|');
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  bar.hidden = !show;
+  bar.replaceChildren(...(show ? [h('p', h('b', t('update_new', { v: update })), ' ', t('update_have', { v: store.version })),
+    h('button.btn.small.quiet', { type: 'button', onclick: () => act('settings', { updateSeen: update }) }, t('later')),
+    h('button.btn.small.primary', { type: 'button', onclick: open }, t('update_get'))] : []));
+  const link = $('update-button');
+  link.hidden = !update;
+  link.textContent = update ? t('update_new', { v: update }) : '';
+  link.onclick = open;
+}
+
+const dark = matchMedia('(prefers-color-scheme: dark)');
+dark.addEventListener('change', () => { if (store.state) { preferences(); render(); } });
 let applied = '';
 function preferences() {
-  const { theme, language } = store.state.settings, next = theme + '|' + (language || locale);
+  const { theme, language, mode: wanted } = store.state.settings, mode = wanted === 'auto' ? (dark.matches ? 'dark' : 'light') : wanted, next = [theme, mode, language || locale].join('|');
   if (next === applied) return;
   applied = next;
   document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.mode = mode;
   setLanguage(language || locale);
   chrome();
 }
@@ -149,7 +170,7 @@ function receive(state) {
   // Things that happen by themselves are announced; results of the user's own clicks are not.
   const news = state.events.filter(e => e.id > lastEvent).reverse();
   if (state.events[0]) lastEvent = state.events[0].id;
-  if (previous) for (const e of news) if (['paused_game', 'card_dropped', 'cards_finished', 'cards_waiting', 'stopped_timer', 'stopped_error', 'connection_lost', 'reconnected', 'now_hidden', 'credited', 'steam_closed', 'account_changed', 'logged_elsewhere'].includes(e.code)) toast(eventText(e), e.kind === 'error');
+  if (previous) for (const e of news) if (['paused_game', 'card_dropped', 'cards_finished', 'cards_waiting', 'stopped_timer', 'stopped_error', 'connection_lost', 'reconnected', 'now_hidden', 'credited', 'auto_replied', 'reply_failed', 'card_gave_up', 'steam_closed', 'account_changed', 'logged_elsewhere'].includes(e.code)) toast(eventText(e), e.kind === 'error');
   const grey = previous && news.find(e => e.code === 'not_installed');
   if (grey) greenNote(grey.data.names.join(', ') + (grey.data.count > grey.data.names.length ? ' +' + (grey.data.count - grey.data.names.length) : ''));
   if (previous && previous.connection.status !== state.connection.status && QR_FLOW.includes(state.connection.status) && !QR_FLOW.includes(previous.connection.status) && store.view !== 'cards') store.view = store.view === 'settings' ? 'settings' : store.view;
@@ -170,10 +191,12 @@ document.addEventListener('keydown', event => {
 window.shb.onState(receive);
 window.shb.onLibrary(value => { setLibrary(value); if (store.state) render(true); });
 window.shb.onWindow(({ maximized }) => { store.maximized = maximized; chrome(); });
+window.shb.onUpdate(value => { store.update = value; if (store.state) updateNotice(); });
 const first = (await window.shb.snapshot()).value;
 locale = Object.hasOwn(languages, first.locale.slice(0, 2)) ? first.locale.slice(0, 2) : 'en';
 store.maximized = first.window.maximized;
-$('version').textContent = first.version;
+$('version').textContent = store.version = first.version;
+store.update = first.update;
 setLibrary(first.library);
 receive(first.state);
 setInterval(tick, 500);

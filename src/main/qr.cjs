@@ -6,6 +6,8 @@ const { fetchBadges } = require('./cards.cjs');
 const { toSteamId } = require('./steam-files.cjs');
 const { AppError } = require('./errors.cjs');
 
+const FRIEND = 3; // EFriendRelationship.Friend
+const REFUND_DAYS = 14, REFUND_HOURS = 2;
 const PERSONA = { online: 1, invisible: 7 };
 
 class QrConnection extends EventEmitter {
@@ -31,10 +33,17 @@ class QrConnection extends EventEmitter {
     session.on('timeout', live(() => this.fail('qr_expired')));
     session.on('error', live(() => this.fail('qr_failed')));
     session.on('authenticated', live(() => { this.session = null; this.logOn(session.refreshToken); }));
+    const show = async url => { const image = await this.toQr(url); live(() => { if (this.challenge === url) this.emit('qr', image); })(); };
+    // Steam replaces the code about every 20 seconds and then only answers to the new one. steam-session follows
+    // the new session but does not report the new address, so it is read from its poll responses.
+    session.on('debug', live((name, reply) => {
+      const url = name === 'poll response' ? reply?.newChallengeUrl : null;
+      if (url && url !== this.challenge) { this.challenge = url; show(url).catch(() => this.fail('qr_failed')); }
+    }));
     try {
       const { qrChallengeUrl } = await session.startWithQR();
-      const image = await this.toQr(qrChallengeUrl);
-      live(() => this.emit('qr', image))();
+      this.challenge = qrChallengeUrl;
+      await show(qrChallengeUrl);
     } catch { live(() => this.fail('network'))(); }
   }
 
@@ -65,6 +74,10 @@ class QrConnection extends EventEmitter {
     }));
     user.on('playingState', live((blocked, app) => { this.elsewhere = [Boolean(blocked), blocked ? app : 0]; if (!this.here) this.emit('blocked', ...this.elsewhere); }));
     user.on('webSession', live((_id, cookies) => { this.cookies = cookies; for (const done of this.cookieWaiters.splice(0)) done(cookies); }));
+    // Only who wrote is passed on. What they wrote is never read, stored or logged.
+    const friendOf = message => message.steamid_friend.getSteamID64();
+    user.chat?.on('friendMessage', live(message => this.emit('message', { id: friendOf(message), name: user.users?.[friendOf(message)]?.player_name || '', friend: user.myFriends?.[friendOf(message)] === FRIEND })));
+    user.chat?.on('friendMessageEcho', live(message => this.emit('answered', friendOf(message))));
     user.on('newItems', live(count => { if (count > 0) this.emit('newItems'); }));
     user.on('ownershipCached', live(() => { if (!this.ready && !this.loading) this.refresh().catch(error => this.fail(error.code || 'library_failed')); }));
     try { user.logOn({ refreshToken: token, machineName: 'SteamHourBoost' }); } catch { this.emit('tokenInvalid'); this.fail('login_rejected'); }
@@ -135,9 +148,24 @@ class QrConnection extends EventEmitter {
   }
 
   async badges(onPage) {
-    const load = async renew => fetchBadges({ steamId: this.steamId, cookies: await this.webCookies(renew), onPage });
+    const load = async renew => {
+      const games = await fetchBadges({ steamId: this.steamId, cookies: await this.webCookies(renew), onPage }), recent = this.recentApps();
+      return games.map(game => ({ ...game, refundable: recent.has(game.id) && game.hours < REFUND_HOURS }));
+    };
     try { return await load(false); } catch (error) { if (error.code !== 'cards_login') throw error; return load(true); }
   }
+
+  /** Apps bought in the last two weeks: playing them for two hours would end the right to a refund. */
+  recentApps(now = Date.now()) {
+    const apps = new Set();
+    for (const license of this.user?.licenses || []) {
+      if (now / 1000 - license.time_created > REFUND_DAYS * 86400) continue;
+      for (const id of Object.values(this.user.picsCache?.packages?.[license.package_id]?.packageinfo?.appids || {})) apps.add(id);
+    }
+    return apps;
+  }
+
+  async reply(id, text) { if (!this.user?.steamID) throw new AppError('not_ready'); await this.user.chat.sendFriendMessage(id, text); }
 
   fail(code) { if (this.closed) return; this.emit('failed', code); }
 
