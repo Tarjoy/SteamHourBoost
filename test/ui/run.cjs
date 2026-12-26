@@ -103,7 +103,7 @@ require('../../src/main/app.cjs').boot({
       await click('Home', '#nav'); await until("$('.home.running .live.active')", 'home shows running games');
       assert.equal(await js("return $$('.playing .live.active').length"), 24); assert.equal(await js("return $$('.seat').length"), 24); assert.match(await js("return $('.home .hint').textContent"), /24 of 24/); await shot('16-home-running'); const first = await js("return $('.title').textContent"); await wait(6700); assert.notEqual(await js("return $('.title').textContent"), first, 'the covers take turns');
       Link.dropped = items[0].id; await until("$('.playing .live.wait')", 'a game Steam dropped is not shown as running'); Link.dropped = 0; await until("!$('.playing .live.wait')", 'and comes back');
-      const node = await js("window.kept=$('.flow');return true"); await controller.updateSettings({ stopAfter: 60 }); await wait(700); assert.ok(node && await js("return window.kept===$('.flow')&&$('.figures').textContent.includes('Stops at')"), 'the covers are not rebuilt by unrelated changes'); await controller.updateSettings({ stopAfter: 0 });
+      const node = await js("window.kept=$('.wheel');return true"); await controller.updateSettings({ stopAfter: 60 }); await wait(700); assert.ok(node && await js("return window.kept===$('.wheel')&&$('.figures').textContent.includes('Stops at')"), 'the covers are not rebuilt by unrelated changes'); await controller.updateSettings({ stopAfter: 0 });
       await click('Pause', '#dock-actions'); await until(`$('.dock.paused')`, 'paused'); await click('Stop', '#dock-actions'); await until(`$('.dock.idle')`, 'idle');
       await click('Start', '#dock-actions'); await until(`$('.dock.running')`, 'running'); await wait(200); assert.equal(await js(`return $('#modal').open`), false, 'neither notice comes back'); await click('Stop', '#dock-actions');
     });
@@ -141,8 +141,8 @@ require('../../src/main/app.cjs').boot({
       await click('Home', '#nav');
       for (const [n, theme, mode = 'dark'] of [[1, 'aurora'], [6, 'nebula'], [12, 'tropic'], [32, 'aurora'], [6, 'candy', 'light']]) {
         await controller.updateSettings({ theme, mode }); controller.select(owned.slice(0, n).map(i => i.id)); await wait(400); await shot(`17-home-idle-${n}-${theme}`);
-        await controller.start(owned.slice(0, n).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await wait(400);
-        const box = await js("const s=$('.stage').getBoundingClientRect();return $$('.seat:not(.away) .cover').every(c=>{const r=c.getBoundingClientRect();return r.left>=s.left-2&&r.right<=s.right+2&&r.top>=s.top-2&&r.bottom<=s.bottom+2})"); assert.ok(box, n + ' covers stay inside');
+        await controller.start(owned.slice(0, n).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await wait(1300);
+        const box = await js("const s=$('.stage').getBoundingClientRect();return $$('.seat .cover').every(c=>{const r=c.getBoundingClientRect();return r.left>=s.left-2&&r.right<=s.right+2&&r.top>=s.top-2&&r.bottom<=s.bottom+2})"); assert.ok(box, n + ' covers stay inside');
         await shot(`18-home-${n}-${theme}`); await controller.stop();
       }
       await controller.updateSettings({ theme: 'aurora', mode: 'dark' });

@@ -122,6 +122,6 @@ Local sessions, playtime, library, covers and visibility were checked against a 
 
 Developed by Tarjoy. [MIT license](LICENSE).
 
-Built with [steam-user](https://github.com/DoctorMcKay/node-steam-user), [steam-session](https://github.com/DoctorMcKay/node-steam-session), [steamworks.js](https://github.com/ceifa/steamworks.js), [koffi](https://koffi.dev), [Electron](https://www.electronjs.org), the Onest typeface and Phosphor icons (see `licenses`).
+Built with [steam-user](https://github.com/DoctorMcKay/node-steam-user), [steam-session](https://github.com/DoctorMcKay/node-steam-session), [steamworks.js](https://github.com/ceifa/steamworks.js), [koffi](https://koffi.dev), [Electron](https://www.electronjs.org), the Onest and Lexend typefaces and Phosphor icons (see `licenses`).
 
 Not affiliated with Valve. Steam and game artwork belong to their owners.

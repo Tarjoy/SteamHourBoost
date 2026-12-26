@@ -122,6 +122,6 @@ Yerel oturum, oynama süresi, kütüphane, kapaklar ve görünürlük gerçek St
 
 Tarjoy tarafından geliştirildi. [MIT lisansı](LICENSE).
 
-[steam-user](https://github.com/DoctorMcKay/node-steam-user), [steam-session](https://github.com/DoctorMcKay/node-steam-session), [steamworks.js](https://github.com/ceifa/steamworks.js), [koffi](https://koffi.dev), [Electron](https://www.electronjs.org), Onest yazı tipi ve Phosphor simgeleriyle yapıldı (`licenses` klasörüne bak).
+[steam-user](https://github.com/DoctorMcKay/node-steam-user), [steam-session](https://github.com/DoctorMcKay/node-steam-session), [steamworks.js](https://github.com/ceifa/steamworks.js), [koffi](https://koffi.dev), [Electron](https://www.electronjs.org), Onest ve Lexend yazı tipleri ve Phosphor simgeleriyle yapıldı (`licenses` klasörüne bak).
 
 Valve ile bağlantılı değildir. Steam ve oyun görselleri sahiplerine aittir.

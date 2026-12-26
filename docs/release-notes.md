@@ -4,7 +4,7 @@
 - **CardBoost** can put the most valuable cards first, has a Smart mode and its own settings, can skip games, and grows a small farm while it runs.
 - **Auto reply:** friends who message you during a session get the text you wrote. Optional, off by default, needs the QR connection.
 - **12 new themes**, each in dark and light, or following Windows.
-- **New Home page:** the running games stand in a row of covers, lit by the artwork of the one in front, next to a richer list. Auto reply is one small line below it.
+- **New Home wheel:** the game at the top is shown larger and lights the page, games take turns, and a glowing ring fills every minute. Clearer clock digits, a richer list, and auto reply on one small line.
 - One click empties the search box, and AppIDs are labelled.
 - The app tells you when a new version is out. Nothing is downloaded by itself.
 
@@ -18,7 +18,7 @@ Download the zip, extract it, open `SteamHourBoost.exe`. Steps: [README](https:/
 - **CardBoost** pahalı kartları öne alabilir. Akıllı modu ve kendi ayarları var, istenen oyunu atlar, çalışırken küçük bir tarla büyütür.
 - **Otomatik yanıt:** Boost sürerken sana yazan arkadaşların senin yazdığın metni alır. İsteğe bağlı, kapalı gelir, QR bağlantısı ister.
 - **12 yeni tema.** Her biri koyu ve beyaz, istersen Windows'a uyar.
-- **Yeni ana sayfa:** Çalışan oyunlar kapaklarıyla yan yana durur, arka planı öndeki oyunun renkleri aydınlatır. Yanındaki liste daha zengin, otomatik yanıt altta tek satır.
+- **Yeni ana sayfa çarkı:** Tepedeki oyun büyür ve sayfayı aydınlatır, oyunlar sırayla öne gelir, ışıklı halka her dakika dolar. Rakamlar daha net, liste daha zengin, otomatik yanıt tek satır.
 - Arama kutusu tek tıkla temizlenir, oyun numaralarının ID olduğu yazar.
 - Yeni sürüm çıkınca uygulama haber verir. Kendiliğinden bir şey indirmez.
 

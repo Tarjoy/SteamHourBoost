@@ -5,7 +5,7 @@ import { act, elapsed, playedFor, store } from '../store.js';
 import { startBoost } from '../actions.js';
 import { go } from '../app.js';
 
-const TURN = 6000, still = matchMedia('(prefers-reduced-motion: reduce)');
+const SVG = 'http://www.w3.org/2000/svg', TURN = 6000, still = matchMedia('(prefers-reduced-motion: reduce)');
 let parts = null, front = null;
 
 /** Green while the game runs. Steam's own record has the last word: if it dropped the game, that is shown. */
@@ -15,25 +15,27 @@ export function runState(id) {
 }
 const nameOf = id => store.byId.get(id)?.name || store.state.cards.games.find(g => g.id === id)?.name || 'App ' + id;
 
-/** The games stand in a row: one in front, the others turned away on both sides, its artwork lighting the room. */
-function showcase(ids) {
-  const mood = h('div.mood', { 'aria-hidden': 'true' }), title = h('h2.title'), flow = h('div.flow', { class: ids.length ? '' : 'none' });
-  const seats = ids.length ? ids.map(id => h('button.seat', { type: 'button', 'aria-label': nameOf(id), title: nameOf(id), onclick: () => show(id) }, cover(h('span.cover'), id, nameOf(id))))
-    : Array.from({ length: 5 }, () => h('div.seat', h('span.cover.vacant')));
-  flow.append(...seats);
+const draw = (name, attributes, ...children) => { const node = document.createElementNS(SVG, name); for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value); node.append(...children); return node; };
+/** The current minute as a ring: it fills once every sixty seconds, with a mark every five. */
+function minuteRing() {
+  const marks = Array.from({ length: 60 }, (_, i) => draw('line', { x1: 100, x2: 100, y1: 17, y2: i % 5 ? 20 : 23, transform: `rotate(${i * 6} 100 100)`, class: i % 5 ? '' : 'five' }));
+  const fill = draw('circle', { cx: 100, cy: 100, r: 92, pathLength: 60, class: 'fill', stroke: 'url(#minute)' });
+  return { fill, marks, node: draw('svg', { viewBox: '0 0 200 200', class: 'ring', 'aria-hidden': 'true' },
+    draw('defs', {}, draw('linearGradient', { id: 'minute' }, draw('stop', { offset: 0, class: 'from' }), draw('stop', { offset: 1, class: 'to' }))),
+    draw('circle', { cx: 100, cy: 100, r: 92, class: 'track' }), ...marks, fill, draw('g', { class: 'head' }, draw('circle', { cx: 100, cy: 8, r: 4.2 }))) };
+}
+
+/** The games ride around the clock. The one at the top is shown larger, its artwork lights the room, and they take turns. */
+function showcase(ids, centre) {
+  const mood = h('div.mood', { 'aria-hidden': 'true' }), title = h('b.title'), ring = minuteRing(), n = ids.length || 8, crowd = n <= 8 ? 'few' : n <= 16 ? 'some' : n <= 24 ? 'many' : 'full';
+  const seats = ids.length ? ids.map(id => h('button.seat', { type: 'button', 'aria-label': nameOf(id), title: nameOf(id), onclick: () => show(id) }, cover(h('span.cover'), id, nameOf(id), n > 12)))
+    : Array.from({ length: n }, () => h('div.seat', h('span.cover.vacant')));
+  const wheel = h('div.wheel', { class: crowd }, h('div.wave'), ring.node, seats, h('div.hub', centre));
+  let turned = 0;
   function show(id) {
-    const at = ids.length ? Math.max(0, ids.indexOf(id)) : 2, n = seats.length;
-    seats.forEach((seat, i) => {
-      let d = ids.length ? (i - at + n) % n : i - at;
-      if (d > n / 2) d -= n;
-      const far = Math.min(3, Math.abs(d)), side = Math.sign(d);
-      seat.style.setProperty('--x', side * (far && .52 + far * .4));
-      seat.style.setProperty('--turn', -side * 42 + 'deg');
-      seat.style.setProperty('--size', 1 - far * .1);
-      seat.style.zIndex = String(10 - far);
-      seat.classList.toggle('front', !d);
-      seat.classList.toggle('away', far > 2);
-    });
+    const at = Math.max(0, ids.indexOf(id));
+    turned += ((-at / n - turned) % 1 + 1.5) % 1 - .5; // the short way round
+    seats.forEach((seat, i) => { seat.style.setProperty('--at', (i / n + turned).toFixed(5) + 'turn'); seat.classList.toggle('front', ids.length > 0 && i === at); });
     if (!ids.length) return;
     front = ids[at];
     title.textContent = nameOf(front);
@@ -42,17 +44,17 @@ function showcase(ids) {
     light.addEventListener('load', () => { const old = [...mood.children]; mood.append(light); void light.offsetWidth; light.classList.add('on'); setTimeout(() => old.forEach(img => img.remove()), 1300); });
     if (parts) parts.turned = Date.now();
   }
-  const next = () => { if (ids.length > 1 && !flow.matches(':hover, :focus-within')) show(ids[(ids.indexOf(front) + 1) % ids.length]); };
-  return { mood, title, flow, show, next };
+  const next = () => { if (ids.length > 1 && !wheel.matches(':has(.seat:hover, .seat:focus-visible)')) show(ids[(ids.indexOf(front) + 1) % ids.length]); };
+  return { mood, title, wheel, ring, show, next };
 }
 
 export function render(root) {
   const { session, selected, lists } = store.state, busy = session.status !== 'idle', ids = busy ? session.active : selected;
-  const time = h('strong.time'), state = h('span'), minute = h('div.beat', h('i')), facts = h('dl.figures'), note = h('p.muted.hint');
-  const rows = new Map(), scene = showcase(ids);
-  let centre, side;
+  const time = h('strong.time'), state = h('span'), pops = h('div.pops', { 'aria-hidden': 'true' }), facts = h('dl.figures'), note = h('p.muted.hint');
+  const rows = new Map();
+  let centre, side, scene;
   if (busy) {
-    centre = [h('div.clock', time, h('div.pops', { 'aria-hidden': 'true' })), minute, state];
+    centre = [pops, time, state];
     side = [h('header', h('h1', t(session.status === 'running' ? 'now_running' : session.status === 'paused' ? 'ss_paused_' + session.reason : 'ss_starting')), note), facts,
       h('div.playing', ids.map(id => {
         const played = h('b.num'), total = h('small'), status = h('div'), bar = h('span.minute', h('i')), row = h('div.row.now', { onclick: () => scene.show(id) }, thumb(id, nameOf(id)), h('div.grow', h('b', { title: nameOf(id) }, nameOf(id)), status), h('div.sum', played, total), bar);
@@ -61,14 +63,16 @@ export function render(root) {
       }))];
   } else {
     const usable = list => list.games.map(g => g.id).filter(id => store.byId.has(id)), ready = store.state.connection.status === 'ready';
-    centre = [ids.length ? h('button.btn.primary.go', { type: 'button', disabled: !ready, onclick: () => startBoost() }, icon('play-fill', 18), t('start'))
-      : h('button.btn.primary.go', { type: 'button', onclick: () => go('library') }, t('to_library'))];
+    centre = [ids.length ? h('button.go', { type: 'button', disabled: !ready, onclick: () => startBoost() }, icon('play-fill', 30), t('start'))
+      : h('button.btn.primary', { type: 'button', onclick: () => go('library') }, t('to_library'))];
     side = [h('header', h('h1', t('home_idle')), h('p.muted', ids.length ? t('home_ready', { n: ids.length }) : t('home_pick'))), facts,
       lists.length > 0 && h('section.section', h('header', h('h2', t('lists'))), lists.map(list => h('div.quick', h('div.minis', list.games.slice(0, 5).map(g => thumb(g.id, g.name))), h('b.grow', { title: list.name }, list.name),
         h('button.btn.small', { disabled: !ready || !usable(list).length, onclick: async () => { if (await act('select', usable(list))) await startBoost(usable(list)); } }, icon('play-fill', 12), t('start')))))];
   }
-  parts = { reply: null, scene, beat: minute, pops: centre[0].querySelector('.pops'), minute: Math.floor(elapsed() / 60), turned: Date.now(), time, state, facts, note, rows, facted: '' };
-  root.replaceChildren(h('div.view', h('div.home', { class: session.status }, scene.mood, h('div.stage', scene.flow, ids.length > 0 && scene.title, h('div.hub', centre)), h('div.side', h('div.side-scroll', side), replyBox()))));
+  scene = showcase(ids, centre);
+  if (busy) time.after(scene.title);
+  parts = { reply: null, scene, pops, lit: -1, minute: Math.floor(elapsed() / 60), turned: Date.now(), time, state, facts, note, rows, facted: '' };
+  root.replaceChildren(h('div.view', h('div.home', { class: session.status }, scene.mood, h('div.stage', scene.wheel), h('div.side', h('div.side-scroll', side), replyBox()))));
   scene.show(ids.includes(front) ? front : ids[0]);
   update();
 }
@@ -102,13 +106,13 @@ function updateReply() {
   if (box.title !== hint) box.title = hint;
 }
 
-/** Every full minute each game has really earned one: light runs over the cover in front. */
+/** Every full minute each game has really earned one: a wave runs out from the clock. */
 function celebrate() {
   const pop = h('b', '+' + t('minutes', { n: 1 }));
   parts.pops.replaceChildren(pop);
-  const { flow } = parts.scene;
-  flow.classList.add('flash');
-  setTimeout(() => { pop.remove(); flow.classList.remove('flash'); }, 2600);
+  const { wheel } = parts.scene;
+  wheel.classList.add('flash');
+  setTimeout(() => { pop.remove(); wheel.classList.remove('flash'); }, 2600);
 }
 
 /** Runs twice a second and only touches what moved. */
@@ -119,7 +123,13 @@ export function update() {
   if (parts.reply) updateReply();
   const minute = Math.floor(seconds / 60);
   if (minute !== parts.minute) { if (session.status === 'running' && minute === parts.minute + 1) celebrate(); parts.minute = minute; }
-  parts.beat.style.setProperty('--m', busy ? ((seconds % 60) / 60).toFixed(3) : 0);
+  if (seconds !== parts.lit) {
+    const { ring } = parts.scene, now = busy ? seconds % 60 : 0;
+    parts.lit = seconds;
+    ring.node.style.setProperty('--s', now);
+    ring.node.style.setProperty('--turned', busy ? seconds % 86400 * 6 + 'deg' : '0deg');
+    ring.marks.forEach((mark, i) => mark.classList.toggle('lit', busy && i <= now));
+  }
   if (session.status !== 'paused' && !still.matches && Date.now() - parts.turned > TURN) { parts.turned = Date.now(); parts.scene.next(); }
   set(parts.time, clock(seconds));
   set(parts.state, t('slots', { n: session.active.length }));
