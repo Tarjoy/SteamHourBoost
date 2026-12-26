@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { errorText, t } from '../i18n.js';
+import { errorText, num, t } from '../i18n.js';
 import { act, store } from '../store.js';
 import { checkbox } from '../overlay.js';
 
@@ -21,11 +21,23 @@ function choose({ status, error, mode }, saved) {
     saved && h('button.btn.quiet.small', { onclick: () => act('disconnect', { forget: true }) }, t('forget')));
 }
 
-function qr({ status, qr: image }, settings) {
-  const text = { connecting: 'qr_wait', qr_waiting: 'qr_scan', qr_confirm: 'qr_confirm', loading: 'qr_signed' }[status];
+/** Two steps: which games the licenses hold, then the names of those games. */
+const share = p => (p?.total ? Math.floor((p.step === 'apps' ? 25 : 0) + (p.step === 'apps' ? 75 : 25) * p.done / p.total) : 0);
+
+const line = ({ status, progress }) => t({ connecting: 'qr_wait', qr_waiting: 'qr_scan', qr_confirm: 'qr_confirm', loading: 'qr_signed' }[status]) + (status === 'loading' && progress?.total ? ' ' + num(share(progress)) + '%' : '');
+
+/** Steam replaces the code every few seconds and loading moves on: only the picture and the line below it change. */
+export function update() {
+  const { connection } = store.state, image = document.querySelector('.qrwrap .code img'), text = document.querySelector('.qrwrap [role="status"]');
+  if (image && connection.qr && image.src !== connection.qr) image.src = connection.qr;
+  if (text && text.textContent !== line(connection)) text.textContent = line(connection);
+}
+
+function qr(connection, settings) {
+  const { status, qr: image } = connection;
   return h('div.connect', h('div.qrwrap', h('h1', t('qr')),
     h('div.code', image && status === 'qr_waiting' ? h('img', { src: image, alt: t('qr') }) : h('div', { class: status === 'qr_confirm' ? '' : 'spin' }, icon(status === 'qr_confirm' ? 'shield-check' : 'arrows-clockwise', 40))),
-    h('p', { role: 'status' }, t(text)),
+    h('p', { role: 'status' }, line(connection)),
     status !== 'loading' && checkbox(t('remember'), t('remember_desc'), settings.rememberQr, value => act('settings', { rememberQr: value })),
     h('button.btn', { onclick: () => act('disconnect') }, t('cancel'))));
 }

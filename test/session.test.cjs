@@ -225,10 +225,10 @@ test('cards: a failed check keeps the last real numbers', async () => {
 
 /* ---- QR sign-in with stand-ins for steam-session and steam-user ---- */
 class FakeUser extends EventEmitter {
-  constructor() { super(); this.sent = []; this.picsCache = { apps: { 1: { appinfo: { common: { name: 'G1', type: 'Game' } } } } }; }
+  constructor() { super(); this.sent = []; }
   logOn(o) { this.token = o.refreshToken; } logOff() { this.off_ = true; }
   setPersona(p) { this.sent.push(['persona', p]); } gamesPlayed(ids, force) { this.sent.push(['games', ids, force]); }
-  getOwnedApps() { return [1]; } async getProductInfo() { return { apps: {} }; } async getUserOwnedApps() { throw Error('private'); } async getPersonas() {}
+  async getProductInfo(apps, packages) { return packages.length ? { packages: { 5: { packageinfo: { appids: [1] } } } } : { apps: { 1: { appinfo: { common: { name: 'G1', type: 'Game' } } } } }; } async getUserOwnedApps() { throw Error('private'); } async getPersonas() {}
   webLogOn() { setTimeout(() => this.emit('webSession', 's', ['a=b'])); }
 }
 test('qr: when Steam replaces the code, the new one is shown', async () => {
@@ -250,7 +250,7 @@ test('QR: refundable games and incoming messages', async () => {
   const x = qr(), day = 86400, now = Date.now() / 1000, seen = []; x.user.chat = new EventEmitter(); x.user.chat.sendFriendMessage = async (...a) => { seen.push(a); };
   x.link.on('message', m => seen.push(m)); x.link.on('answered', id => seen.push(id));
   await signIn(x);
-  x.user.licenses = [{ package_id: 1, time_created: now - 3 * day }, { package_id: 2, time_created: now - 20 * day }]; x.user.picsCache.packages = { 1: { packageinfo: { appids: [7] } }, 2: { packageinfo: { appids: [8] } } };
+  x.link.licenses = [{ package_id: 1, time_created: now - 3 * day }, { package_id: 2, time_created: now - 20 * day }]; x.link.known.packages = new Map([[1, [7]], [2, [8]]]);
   assert.deepEqual([...x.link.recentApps()], [7]);
   x.user.users = { f1: { player_name: 'Ann' } }; x.user.myFriends = { f1: 3, f2: 2 };
   const from = id => ({ steamid_friend: { getSteamID64: () => id }, message: 'private words' });
@@ -260,12 +260,19 @@ test('QR: refundable games and incoming messages', async () => {
 });
 test('QR: code, scan, approval, library', async () => {
   const x = qr();
-  await signIn(x); x.user.emit('ownershipCached'); await tick();
+  await signIn(x); x.user.emit('licenses', [{ package_id: 5, owner_id: 0 }]); await tick();
   assert.deepEqual(x.names(), ['qr', 'scanned', 'signedIn', 'account', 'library']);
   assert.equal(x.user.token, 'SECRET-TOKEN');
   assert.deepEqual(x.user.sent, [], 'signing in alone changes neither persona nor games');
   await x.link.play([1]); assert.deepEqual(x.user.sent.at(-1), ['games', [1], false]);
   x.link.close(); assert.ok(x.user.off_);
+});
+test('QR: a line that drops while the library loads continues instead of hanging', async () => {
+  const x = qr(); await signIn(x); let asked = 0;
+  const answer = x.user.getProductInfo; x.user.getProductInfo = function (...a) { return ++asked === 2 ? new Promise(() => {}) : answer.apply(this, a); };
+  x.link.partTimeout = 20;
+  x.user.emit('licenses', [{ package_id: 5, owner_id: 0 }]); await tick(5); x.user.emit('disconnected'); x.user.emit('loggedOn'); x.user.emit('licenses', [{ package_id: 5, owner_id: 0 }]); await tick(50);
+  assert.equal(x.log.at(-1)[0], 'library'); assert.ok(!x.names().includes('failed')); x.link.close();
 });
 test('QR: expiry, refusal, no network and a silent server all report an error', async () => {
   for (const [event, code] of [['timeout', 'qr_expired'], ['error', 'qr_failed']]) { const x = qr(); await x.link.connect(); x.session.emit(event, Error()); assert.deepEqual(x.log.at(-1), ['failed', code]); }
@@ -277,7 +284,7 @@ test('QR: a rejected token is forgotten, a replaced session is not', async () =>
   const b = qr(); await signIn(b); b.user.emit('error', { eresult: 34 }); assert.deepEqual(b.log.at(-1), ['failed', 'logged_elsewhere']); assert.ok(!b.names().includes('tokenInvalid')); b.link.close();
 });
 test('QR: after a dropped line the running games are announced again', async () => {
-  const x = qr(); await signIn(x); x.user.emit('ownershipCached'); await tick(); await x.link.play([1]); x.link.setVisible(false);
+  const x = qr(); await signIn(x); x.user.emit('licenses', [{ package_id: 5, owner_id: 0 }]); await tick(); await x.link.play([1]); x.link.setVisible(false);
   x.user.emit('disconnected'); x.user.sent = []; x.user.emit('loggedOn');
   assert.deepEqual(x.user.sent, [['persona', 7], ['games', [1], false]]); assert.equal(x.log.at(-1)[0], 'online'); x.link.close();
 });

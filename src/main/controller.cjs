@@ -93,6 +93,7 @@ class Controller extends EventEmitter {
     link.on('newItems', live(() => { clearTimeout(this.itemTimer); this.itemTimer = setTimeout(() => this.refreshCards().catch(() => {}), 5000); }));
     link.on('message', live(message => this.onMessage(message)));
     link.on('answered', live(id => this.talked.set(id, this.clock())));
+    link.on('progress', live(progress => { if (this.connection.status !== 'ready') this.patch('connection', { progress }); }));
     link.on('failed', live(code => this.onFailed(code)));
 
     try {
@@ -124,7 +125,7 @@ class Controller extends EventEmitter {
     this.revision++;
     this.selected = this.selected.filter(id => this.byId.has(id));
     const counts = countItems(items);
-    this.patch('connection', { status: 'ready', error: null, counts, coverage, updatedAt: this.clock() });
+    this.patch('connection', { status: 'ready', error: null, progress: null, counts, coverage, updatedAt: this.clock() });
     this.emit('library');
     this.log('library_loaded', 'success', { games: counts.games, software: counts.software });
     this.trackVisibility().catch(() => {});

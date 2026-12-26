@@ -45,7 +45,7 @@ function render(force = false) {
     if (shown !== name) main.dataset.view = '';
     (name === 'connect' ? connect : PAGES[name]).render(main);
     main.dataset.view = shown = name;
-  } else PAGES[name]?.update?.();
+  } else (name === 'connect' ? connect : PAGES[name])?.update?.();
   $('nav').replaceChildren(...NAV.map(v => h('button', { type: 'button', 'aria-current': store.view === v ? 'page' : null, onclick: () => go(v) }, t(v))));
   $('settings-button').setAttribute('aria-pressed', String(store.view === 'settings'));
   account();

@@ -110,8 +110,8 @@ require('../../src/main/app.cjs').boot({
     await step('visibility control', async () => { await js(`$('#dock-eye').click()`); await until(`!$('#popover').hidden`, 'popover'); await shot('09-visibility'); await js(`$$('#popover .choice')[1].click()`); await wait(100); assert.equal(store.settings.visibility, 'hidden'); await js(`$('#dock-eye').click()`); });
     await step('cards explain why QR is needed, then QR works end to end', async () => {
       await click('CardBoost', '#nav'); await shot('10-cards-local'); await js(`$('.empty .primary').click()`);
-      await click('Library', '#nav'); await until(`$('.code img')`, 'QR code'); await shot('11-qr');
-      Link.last.emit('scanned'); await until(`!$('.code img')`, 'confirm step'); await shot('12-qr-confirm');
+      await click('Library', '#nav'); await until(`$('.code img')`, 'QR code'); await shot('11-qr'); const old = await js("return $('.code img').src"), fresh = await QRCode.toDataURL('https://s.team/q/1/replaced', { width: 480, margin: 1 }); Link.last.emit('qr', fresh); await until(`$('.code img').src === ${JSON.stringify(fresh)}`, 'the replaced code is on screen'); assert.notEqual(old, fresh);
+      Link.last.emit('scanned'); await until(`!$('.code img')`, 'confirm step'); await shot('12-qr-confirm'); Link.last.emit('account', { steamId: ID, name: 'Demo' }); Link.last.emit('progress', { step: 'apps', done: 1500, total: 3000 }); await until("$('.qrwrap p').textContent.includes('62%')", 'loading shows how far it is'); await shot('12-qr-loading');
       Link.last.emit('failed', 'qr_expired'); await until(`$('.failure')`, 'expired message'); await shot('13-qr-expired');
       await js(`$$('.method button')[1].click()`); await until(`$('.code img')`, 'new QR code');
       Link.last.emit('signedIn', 'SECRET'); Link.last.ready(); await until(`$('.tile')`, 'library');

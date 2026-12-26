@@ -94,31 +94,68 @@ async function loadLocalLibrary({ root, account, files, appinfo, client, fetchSt
   return { items: sortItems(items), coverage: subscribed ? 'full' : 'installed' };
 }
 
-/** Library of a QR session: the license list Steam sent, resolved through Steam's product data. */
-async function loadRemoteLibrary({ user, installed = new Map() }) {
-  const all = user.getOwnedApps(), own = new Set(user.getOwnedApps({ excludeShared: true }));
-  const infos = new Map();
-  const take = (id, app) => {
-    const common = app?.appinfo?.common;
-    if (common?.name) infos.set(id, { name: String(common.name), type: common.type, assets: assetsFromCommon(common) });
-  };
-  for (const id of all) take(id, user.picsCache?.apps?.[id]);
-  const missing = all.filter(id => !infos.has(id));
-  for (let i = 0; i < missing.length; i += 200) {
-    const part = missing.slice(i, i + 200);
-    const { apps } = await user.getProductInfo(part, [], true); // true: also fetch access tokens
-    for (const id of part) take(id, apps[id]);
+const EXPIRED = 8; // ELicenseFlags.Expired
+const chunk = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+/**
+ * Asks Steam for product data in small parts, one after the other. A part without an answer is asked again and then
+ * split, so one silent entry can never hold up the rest. Returns how many entries stayed unanswered.
+ */
+async function askInParts(ids, ask, { size, wait = 15000, live = () => true, onDone = () => {} }) {
+  let lost = 0;
+  const parts = chunk(ids, size).map(part => ({ part, tries: 0 }));
+  while (parts.length) {
+    if (!live()) throw new AppError('network');
+    const { part, tries } = parts.shift();
+    let timer;
+    try {
+      await Promise.race([ask(part), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('silent')), tries ? wait / 2 : wait); })]);
+      onDone(part.length);
+    } catch {
+      if (!live()) throw new AppError('network');
+      if (tries < 1) parts.unshift({ part, tries: 1 });
+      else if (part.length > 10) parts.unshift(...chunk(part, Math.ceil(part.length / 4)).map(p => ({ part: p, tries: 1 })));
+      else { lost += part.length; onDone(part.length); }
+    } finally { clearTimeout(timer); }
   }
+  return lost;
+}
+
+/**
+ * Library of a QR session: the license list Steam sent, resolved through Steam's product data.
+ * `known` keeps what was already answered, so a dropped line or a refresh does not start over.
+ */
+async function loadRemoteLibrary({ user, licenses = user.licenses || [], installed = new Map(), known = { packages: new Map(), infos: new Map() }, live, onProgress = () => {}, wait }) {
+  const { packages, infos } = known, me = user.steamID?.accountid;
+  const valid = licenses.filter(license => !(license.flags & EXPIRED));
+  const newPackages = [...new Set(valid.map(l => l.package_id))].filter(id => !packages.has(id));
+  let done = 0;
+  const step = (name, total) => { done = 0; onProgress(name, 0, total); return { wait, live, onDone: n => { done += n; onProgress(name, done, total); } }; };
+  const tokens = new Map(valid.filter(l => l.access_token && String(l.access_token) !== '0').map(l => [l.package_id, l.access_token]));
+  let lost = await askInParts(newPackages, async part => {
+    const answer = await user.getProductInfo([], part.map(id => (tokens.has(id) ? { packageid: id, access_token: tokens.get(id) } : id)), true);
+    for (const id of part) packages.set(id, Object.values(answer.packages[id]?.packageinfo?.appids || {}));
+  }, { size: 200, ...step('packages', newPackages.length) });
+
+  const own = new Set(), all = new Set();
+  for (const { package_id: id, owner_id: owner } of valid) for (const app of packages.get(id) || []) { all.add(app); if (!owner || owner === me) own.add(app); }
+  const newApps = [...all].filter(id => !infos.has(id));
+  lost += await askInParts(newApps, async part => {
+    const { apps } = await user.getProductInfo(part, [], true); // true: also fetch access tokens
+    for (const id of part) { const common = apps[id]?.appinfo?.common; infos.set(id, common?.name ? { name: String(common.name), type: common.type, assets: assetsFromCommon(common) } : null); }
+  }, { size: 250, ...step('apps', newApps.length) });
+
   const minutes = new Map();
   try {
     const { apps } = await user.getUserOwnedApps(user.steamID, { includePlayedFreeGames: true, includeFreeSub: true, skipUnvettedApps: false });
     for (const app of apps) minutes.set(app.appid, app.playtime_forever || 0);
   } catch { /* playtime is optional */ }
   const items = [];
-  for (const [id, info] of infos) {
-    const item = makeItem(id, info, { installed: installed.has(id), minutes: minutes.get(id) || 0, access: own.has(id) ? 'owned' : 'shared' });
+  for (const id of all) {
+    const item = infos.get(id) && makeItem(id, infos.get(id), { installed: installed.has(id), minutes: minutes.get(id) || 0, access: own.has(id) ? 'owned' : 'shared' });
     if (item) items.push(item);
   }
+  if (!items.length && lost) throw new AppError('library_failed');
   return { items: sortItems(items), coverage: 'full' };
 }
 

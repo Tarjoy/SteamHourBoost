@@ -82,7 +82,7 @@ test('local library: licenses alone are not proof of ownership', async () => {
 });
 test('remote library: software is kept and tokens are requested for missing apps', async () => {
   let tokens;
-  const user = { steamID: 'x', picsCache: { apps: { 10: APPS[0] } }, getOwnedApps: f => (f?.excludeShared ? [10] : [10, 20]), getProductInfo: async (_a, _p, incl) => { tokens = incl; return { apps: { 20: APPS[1] } }; }, getUserOwnedApps: async () => ({ apps: [{ appid: 10, playtime_forever: 5 }] }) };
+  const user = { steamID: { accountid: 1 }, licenses: [{ package_id: 5, owner_id: 1 }, { package_id: 6, owner_id: 2 }, { package_id: 6, owner_id: 3 }], getProductInfo: async (_a, p, incl) => { tokens = incl; return p.length ? { packages: { 5: { packageinfo: { appids: [10] } }, 6: { packageinfo: { appids: [20] } } } } : { apps: { 10: APPS[0], 20: APPS[1] } }; }, getUserOwnedApps: async () => ({ apps: [{ appid: 10, playtime_forever: 5 }] }) };
   const { items } = await loadRemoteLibrary({ user });
   assert.equal(tokens, true);
   assert.deepEqual(items.map(i => [i.name, i.kind, i.access, i.minutes]), [['Game', 'game', 'owned', 5], ['Sound Tool', 'software', 'shared', 0]]);
@@ -187,6 +187,21 @@ test('settings: a game is first in line or skipped, never both', () => {
   store.toggleMark('priority', id, 5); store.toggleMark('skipped', id, 5); assert.deepEqual([store.priority(id), store.skipped(id)], [[], [5]]);
   store.toggleMark('priority', id, 5); assert.deepEqual([store.priority(id), store.skipped(id)], [[5], []]);
   assert.throws(() => store.toggleMark('lists', id, 5)); assert.throws(() => store.set({ autoReplyText: 'x'.repeat(301) })); store.set({ autoReplyText: 'AFK 🙂' });
+});
+test('library: a silent entry, a refused part and a large library do not hold up the rest', async () => {
+  const licenses = Array.from({ length: 1500 }, (_, i) => ({ package_id: i + 1, owner_id: i % 5 ? 2 : 1, flags: i === 9 ? 8 : 0 })), sizes = [], steps = [];
+  let running = 0, most = 0, refused = false;
+  const user = { steamID: { accountid: 1 }, getUserOwnedApps: async () => { throw Error(); }, getProductInfo: async (apps, packages) => {
+    most = Math.max(most, ++running); sizes.push(apps.length + packages.length); await new Promise(r => setImmediate(r)); running--;
+    if (apps.includes(1777)) return new Promise(() => {});
+    if (apps.length && !refused) { refused = true; throw Error('busy'); }
+    return { apps: Object.fromEntries(apps.map(id => [id, { appinfo: { common: { name: 'G' + id, type: 'Game' } } }])), packages: Object.fromEntries(packages.map(id => [id, { packageinfo: { appids: { 0: 1000 + id } } }])) };
+  } };
+  const known = { packages: new Map(), infos: new Map() }, ask = () => loadRemoteLibrary({ user, licenses: [...licenses, ...licenses.slice(0, 50)], known, wait: 30, onProgress: (...a) => steps.push(a) });
+  const { items } = await ask();
+  assert.ok(Math.max(...sizes) <= 250 && most === 1, 'small parts, one at a time'); assert.ok(items.length >= 1489 && items.length < 1499, String(items.length)); assert.ok(!items.some(i => i.id === 1010), 'expired');
+  assert.equal(items.find(i => i.id === 1001).access, 'owned'); assert.equal(items.find(i => i.id === 1002).access, 'shared'); assert.deepEqual(steps.at(-1), ['apps', 1499, 1499]);
+  sizes.length = 0; await ask(); assert.ok(sizes.every(n => n <= 10), 'only what is missing is asked again');
 });
 test('prices: only normal cards of that game count, answers are kept for a day, failures stop quietly', async () => {
   const { PriceBook, averagePrice } = require('../src/main/prices.cjs');

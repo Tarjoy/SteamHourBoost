@@ -11,16 +11,18 @@ const REFUND_DAYS = 14, REFUND_HOURS = 2;
 const PERSONA = { online: 1, invisible: 7 };
 
 class QrConnection extends EventEmitter {
-  constructor({ makeSession, makeUser, toQr, installed = async () => new Map(), status = async () => null, makePlayer = () => null, libraryTimeout = 90000, pollMs = 3000 } = {}) {
+  constructor({ makeSession, makeUser, toQr, installed = async () => new Map(), status = async () => null, makePlayer = () => null, libraryTimeout = 90000, partTimeout = 15000, pollMs = 3000 } = {}) {
     super();
-    Object.assign(this, { mode: 'qr', toQr, installed, status, libraryTimeout, pollMs, here: false, elsewhere: [false, 0], closed: false, cookies: null, cookieWaiters: [], playing: [], ready: false });
+    Object.assign(this, { mode: 'qr', toQr, installed, status, libraryTimeout, partTimeout, pollMs, known: { packages: new Map(), infos: new Map() }, line: 0, here: false, elsewhere: [false, 0], closed: false, cookies: null, cookieWaiters: [], playing: [], ready: false });
     this.player = makePlayer();
     this.player?.on('dropped', code => this.emit('dropped', code));
     this.makeSession = makeSession || (() => {
       const { LoginSession, EAuthTokenPlatformType } = require('steam-session');
       return new LoginSession(EAuthTokenPlatformType.SteamClient, { machineId: true, machineFriendlyName: 'SteamHourBoost' });
     });
-    this.makeUser = makeUser || (() => new (require('steam-user'))({ enablePicsCache: true, picsCacheAll: false, autoRelogin: true, renewRefreshTokens: false }));
+    // Its own product cache stays off: it sends one more request for every package, and with a large library
+    // Steam then stops answering. library.cjs asks in small parts instead.
+    this.makeUser = makeUser || (() => new (require('steam-user'))({ enablePicsCache: false, autoRelogin: true, renewRefreshTokens: false }));
   }
 
   /** Signs in with a stored token, or shows a QR code. Resolves once the flow has started. */
@@ -57,7 +59,7 @@ class QrConnection extends EventEmitter {
       if (code === 'login_rejected') this.emit('tokenInvalid');
       this.fail(code);
     }));
-    user.on('disconnected', live(() => { this.cookies = null; this.emit('offline'); }));
+    user.on('disconnected', live(() => { this.cookies = null; this.line++; this.emit('offline'); }));
     user.on('loggedOn', live(() => {
       const steamId = user.steamID?.getSteamID64() || '';
       this.steamId = steamId;
@@ -66,7 +68,7 @@ class QrConnection extends EventEmitter {
       if (this.visible !== undefined) this.setVisible(this.visible);
       user.getPersonas([user.steamID])?.catch?.(() => {});
       if (this.ready) { this.emit('online'); if (this.playing.length && !this.here) user.gamesPlayed(this.playing, false); }
-      else this.timer = setTimeout(() => { if (!this.ready) this.fail('library_failed'); }, this.libraryTimeout);
+      else this.patience();
     }));
     user.on('accountInfo', live(name => this.emit('account', { steamId: this.steamId, name })));
     user.on('user', live((sid, info) => {
@@ -79,15 +81,29 @@ class QrConnection extends EventEmitter {
     user.chat?.on('friendMessage', live(message => this.emit('message', { id: friendOf(message), name: user.users?.[friendOf(message)]?.player_name || '', friend: user.myFriends?.[friendOf(message)] === FRIEND })));
     user.chat?.on('friendMessageEcho', live(message => this.emit('answered', friendOf(message))));
     user.on('newItems', live(count => { if (count > 0) this.emit('newItems'); }));
-    user.on('ownershipCached', live(() => { if (!this.ready && !this.loading) this.refresh().catch(error => this.fail(error.code || 'library_failed')); }));
+    // Steam sends the license list after every sign-in, and again when it changes.
+    user.on('licenses', live(licenses => { this.licenses = licenses; if (!this.ready) this.firstLoad(); }));
     try { user.logOn({ refreshToken: token, machineName: 'SteamHourBoost' }); } catch { this.emit('tokenInvalid'); this.fail('login_rejected'); }
+  }
+
+  /** Gives up only when nothing has moved for a while, however large the library is. */
+  patience() { clearTimeout(this.timer); if (!this.closed && !this.ready) this.timer = setTimeout(() => { if (!this.ready) this.fail('library_failed'); }, this.libraryTimeout); }
+
+  /** Runs until the library is there. A line that drops meanwhile brings a new license list, and loading goes on from there. */
+  async firstLoad() {
+    if (this.loading) { this.again = true; return; }
+    try { await this.refresh(); }
+    catch (error) { if (!this.again && error.code !== 'network') return this.fail(error.code || 'library_failed'); }
+    if (this.again && !this.ready && !this.closed) { this.again = false; return this.firstLoad(); }
   }
 
   async refresh() {
     if (this.loading) return;
     this.loading = true;
+    const { line } = this;
     try {
-      const library = await loadRemoteLibrary({ user: this.user, installed: await this.installed().catch(() => new Map()) });
+      const library = await loadRemoteLibrary({ user: this.user, licenses: this.licenses, known: this.known, wait: this.partTimeout, live: () => !this.closed && this.line === line, installed: await this.installed().catch(() => new Map()),
+        onProgress: (step, done, total) => { if (this.ready) return; this.patience(); this.emit('progress', { step, done, total }); } });
       if (this.closed) return;
       await this.route();
       if (!this.routeTimer) { this.routeTimer = setInterval(() => this.route().catch(() => {}), this.pollMs); this.routeTimer.unref?.(); }
@@ -158,9 +174,9 @@ class QrConnection extends EventEmitter {
   /** Apps bought in the last two weeks: playing them for two hours would end the right to a refund. */
   recentApps(now = Date.now()) {
     const apps = new Set();
-    for (const license of this.user?.licenses || []) {
+    for (const license of this.licenses || []) {
       if (now / 1000 - license.time_created > REFUND_DAYS * 86400) continue;
-      for (const id of Object.values(this.user.picsCache?.packages?.[license.package_id]?.packageinfo?.appids || {})) apps.add(id);
+      for (const id of this.known.packages.get(license.package_id) || []) apps.add(id);
     }
     return apps;
   }
