@@ -19,7 +19,7 @@ app.on('browser-window-created', (_event, w) => { w.show = () => { w.setPosition
 fs.rmSync(shots, { recursive: true, force: true });
 fs.mkdirSync(shots, { recursive: true });
 const finish = code => { clearTimeout(limit); app.exit(code); };
-const limit = setTimeout(() => { console.error('FAIL timed out'); finish(1); }, 110000);
+const limit = setTimeout(() => { console.error('FAIL timed out'); finish(1); }, 130000);
 process.on('unhandledRejection', error => { console.error('FAIL', error); finish(1); });
 
 const { Store } = require('../../src/main/settings.cjs');
@@ -101,9 +101,9 @@ require('../../src/main/app.cjs').boot({
       await js(`$('#modal .check').click();$('#modal .primary').click()`); await until(`$('.dock.running')`, 'running');
       await until("$('#modal').open&&$('#modal').textContent.includes('No green')", 'note about grey games'); await shot('08-green-note'); await click('Got it', '#modal'); await until("!$('#modal').open", 'note closes'); await wait(60); assert.equal(store.settings.greenNote, true); await shot('08-running');
       await click('Home', '#nav'); await until("$('.home.running .live.active')", 'home shows running games');
-      assert.equal(await js("return $$('.playing .live.active').length"), 24); assert.equal(await js("return $$('.seat').length"), 24); assert.match(await js("return $('.home .hint').textContent"), /24 of 24/); await shot('16-home-running');
+      assert.equal(await js("return $$('.playing .live.active').length"), 24); assert.equal(await js("return $$('.seat').length"), 24); assert.match(await js("return $('.home .hint').textContent"), /24 of 24/); await shot('16-home-running'); const first = await js("return $('.title').textContent"); await wait(6700); assert.notEqual(await js("return $('.title').textContent"), first, 'the covers take turns');
       Link.dropped = items[0].id; await until("$('.playing .live.wait')", 'a game Steam dropped is not shown as running'); Link.dropped = 0; await until("!$('.playing .live.wait')", 'and comes back');
-      const node = await js("window.kept=$('.wheel');return true"); await controller.updateSettings({ stopAfter: 60 }); await wait(700); assert.ok(node && await js("return window.kept===$('.wheel')&&$('.figures').textContent.includes('Stops at')"), 'the wheel is not rebuilt by unrelated changes'); await controller.updateSettings({ stopAfter: 0 });
+      const node = await js("window.kept=$('.flow');return true"); await controller.updateSettings({ stopAfter: 60 }); await wait(700); assert.ok(node && await js("return window.kept===$('.flow')&&$('.figures').textContent.includes('Stops at')"), 'the covers are not rebuilt by unrelated changes'); await controller.updateSettings({ stopAfter: 0 });
       await click('Pause', '#dock-actions'); await until(`$('.dock.paused')`, 'paused'); await click('Stop', '#dock-actions'); await until(`$('.dock.idle')`, 'idle');
       await click('Start', '#dock-actions'); await until(`$('.dock.running')`, 'running'); await wait(200); assert.equal(await js(`return $('#modal').open`), false, 'neither notice comes back'); await click('Stop', '#dock-actions');
     });
@@ -137,12 +137,12 @@ require('../../src/main/app.cjs').boot({
       await js("const i=$('.reply input');i.value='Brb';i.dispatchEvent(new Event('change'))"); await wait(80); assert.equal(store.settings.autoReplyText, 'Brb'); await js("$('.reply .switch').click()"); await until("!$('.reply.on')", 'off'); await controller.updateSettings({ autoReplyText: '' });
     });
     const owned = items.filter(i => i.access !== 'unverified');
-    await step('home: wheel with 1, 6, 12 and 32 games, idle and running, in dark and light', async () => {
+    await step('home: covers with 1, 6, 12 and 32 games, idle and running, in dark and light', async () => {
       await click('Home', '#nav');
       for (const [n, theme, mode = 'dark'] of [[1, 'aurora'], [6, 'nebula'], [12, 'tropic'], [32, 'aurora'], [6, 'candy', 'light']]) {
         await controller.updateSettings({ theme, mode }); controller.select(owned.slice(0, n).map(i => i.id)); await wait(400); await shot(`17-home-idle-${n}-${theme}`);
         await controller.start(owned.slice(0, n).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await wait(400);
-        const box = await js("const s=$('.stage').getBoundingClientRect();return $$('.seat .cover').every(c=>{const r=c.getBoundingClientRect();return r.left>=s.left-2&&r.right<=s.right+2&&r.top>=s.top-2&&r.bottom<=s.bottom+2})"); assert.ok(box, n + ' covers stay inside');
+        const box = await js("const s=$('.stage').getBoundingClientRect();return $$('.seat:not(.away) .cover').every(c=>{const r=c.getBoundingClientRect();return r.left>=s.left-2&&r.right<=s.right+2&&r.top>=s.top-2&&r.bottom<=s.bottom+2})"); assert.ok(box, n + ' covers stay inside');
         await shot(`18-home-${n}-${theme}`); await controller.stop();
       }
       await controller.updateSettings({ theme: 'aurora', mode: 'dark' });
@@ -152,7 +152,7 @@ require('../../src/main/app.cjs').boot({
       for (const language of ['en', 'tr']) {
         await controller.updateSettings({ language, theme: 'aurora', mode: 'dark' }); controller.select(items.slice(0, 8).map(i => i.id)); await wait(3000);
         await go(1); await wait(500); await shot('doc-' + language + '-library'); Link.drops = {}; await controller.refreshCards(); await controller.startCards({ ids: [413150, 105600, 1145360, 391540, 220, 400], mode: 'together' }); Link.drops = { 413150: 0 }; controller.cards.nextCheck -= 240000; await go(3); await wait(900); await shot('doc-' + language + '-cards'); await controller.stop();
-        await controller.start(items.slice(0, 8).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await go(0); await wait(700); await shot('doc-' + language + '-home');
+        await controller.start(items.slice(0, 8).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await go(0); await wait(300); await js("$$('.playing .row')[7].click()"); await wait(1600); assert.equal(await js("return $('.title').textContent"), 'Terraria', 'a click brings the game to the front'); await shot('doc-' + language + '-home');
         await go(2); await wait(400); await shot('doc-' + language + '-hourboost'); await controller.stop(); await js(`$('#settings-button').click()`); await wait(300); await shot('doc-' + language + '-themes');
       }
       await controller.updateSettings({ language: 'en' }); await click('Home', '#nav');

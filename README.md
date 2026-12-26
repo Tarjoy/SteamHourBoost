@@ -8,7 +8,7 @@
 
 [**Download for Windows**](https://github.com/Tarjoy/SteamHourBoost/releases/latest) &nbsp;|&nbsp; [Türkçe README](README.tr.md)
 
-![Home page with eight running games around the session clock](docs/en/home.png)
+![Home page with eight running games with the session clock](docs/en/home.png)
 
 </div>
 

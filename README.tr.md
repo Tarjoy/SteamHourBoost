@@ -8,7 +8,7 @@
 
 [**Windows için indir**](https://github.com/Tarjoy/SteamHourBoost/releases/latest) &nbsp;|&nbsp; [English README](README.md)
 
-![Oturum saatinin çevresinde çalışan sekiz oyunla ana sayfa](docs/tr/home.png)
+![Çalışan sekiz oyun ve oturum saatiyle ana sayfa](docs/tr/home.png)
 
 </div>
 
