@@ -1,7 +1,7 @@
 'use strict';
 /** Connection through Steam's official QR sign-in. The token stays in memory unless the user opts in. */
 const { EventEmitter } = require('node:events');
-const { loadRemoteLibrary } = require('./library.cjs');
+const { loadRemoteLibrary, within } = require('./library.cjs');
 const { fetchBadges } = require('./cards.cjs');
 const { toSteamId } = require('./steam-files.cjs');
 const { AppError } = require('./errors.cjs');
@@ -11,9 +11,9 @@ const REFUND_DAYS = 14, REFUND_HOURS = 2;
 const PERSONA = { online: 1, invisible: 7 };
 
 class QrConnection extends EventEmitter {
-  constructor({ makeSession, makeUser, toQr, installed = async () => new Map(), status = async () => null, makePlayer = () => null, libraryTimeout = 90000, partTimeout = 15000, pollMs = 3000 } = {}) {
+  constructor({ makeSession, makeUser, toQr, installed = async () => new Map(), disk, fetchStore, status = async () => null, makePlayer = () => null, libraryTimeout = 90000, partTimeout = 15000, pollMs = 3000 } = {}) {
     super();
-    Object.assign(this, { mode: 'qr', toQr, installed, status, libraryTimeout, partTimeout, pollMs, known: { packages: new Map(), infos: new Map() }, line: 0, here: false, elsewhere: [false, 0], closed: false, cookies: null, cookieWaiters: [], playing: [], ready: false });
+    Object.assign(this, { mode: 'qr', toQr, installed, disk, fetchStore, status, libraryTimeout, partTimeout, pollMs, known: { packages: new Map(), infos: new Map() }, line: 0, here: false, elsewhere: [false, 0], closed: false, cookies: null, cookieWaiters: [], playing: [], ready: false });
     this.player = makePlayer();
     this.player?.on('dropped', code => this.emit('dropped', code));
     this.makeSession = makeSession || (() => {
@@ -102,7 +102,7 @@ class QrConnection extends EventEmitter {
     this.loading = true;
     const { line } = this;
     try {
-      const library = await loadRemoteLibrary({ user: this.user, licenses: this.licenses, known: this.known, wait: this.partTimeout, live: () => !this.closed && this.line === line, installed: await this.installed().catch(() => new Map()),
+      const library = await loadRemoteLibrary({ user: this.user, licenses: this.licenses, known: this.known, disk: this.disk, fetchStore: this.fetchStore, wait: this.partTimeout, live: () => !this.closed && this.line === line, installed: await this.installed().catch(() => new Map()),
         onProgress: (step, done, total) => { if (this.ready) return; this.patience(); this.emit('progress', { step, done, total }); } });
       if (this.closed) return;
       await this.route();
@@ -126,7 +126,7 @@ class QrConnection extends EventEmitter {
    */
   async route() {
     if (!this.player || !this.steamId) return;
-    const status = await Promise.resolve(this.status()).catch(() => null);
+    const status = await within(Promise.resolve(this.status()), 10000).catch(() => null);
     if (this.closed) return;
     if (!this.playing.length) {
       const here = Boolean(status?.accountId) && toSteamId(status.accountId) === this.steamId;

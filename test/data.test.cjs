@@ -83,7 +83,7 @@ test('local library: licenses alone are not proof of ownership', async () => {
 test('remote library: software is kept and tokens are requested for missing apps', async () => {
   let tokens;
   const user = { steamID: { accountid: 1 }, licenses: [{ package_id: 5, owner_id: 1 }, { package_id: 6, owner_id: 2 }, { package_id: 6, owner_id: 3 }], getProductInfo: async (_a, p, incl) => { tokens = incl; return p.length ? { packages: { 5: { packageinfo: { appids: [10] } }, 6: { packageinfo: { appids: [20] } } } } : { apps: { 10: APPS[0], 20: APPS[1] } }; }, getUserOwnedApps: async () => ({ apps: [{ appid: 10, playtime_forever: 5 }] }) };
-  const { items } = await loadRemoteLibrary({ user });
+  const { items } = await loadRemoteLibrary({ user, fetchStore: async () => new Map() });
   assert.equal(tokens, true);
   assert.deepEqual(items.map(i => [i.name, i.kind, i.access, i.minutes]), [['Game', 'game', 'owned', 5], ['Sound Tool', 'software', 'shared', 0]]);
 });
@@ -197,11 +197,25 @@ test('library: a silent entry, a refused part and a large library do not hold up
     if (apps.length && !refused) { refused = true; throw Error('busy'); }
     return { apps: Object.fromEntries(apps.map(id => [id, { appinfo: { common: { name: 'G' + id, type: 'Game' } } }])), packages: Object.fromEntries(packages.map(id => [id, { packageinfo: { appids: { 0: 1000 + id } } }])) };
   } };
-  const known = { packages: new Map(), infos: new Map() }, ask = () => loadRemoteLibrary({ user, licenses: [...licenses, ...licenses.slice(0, 50)], known, wait: 30, onProgress: (...a) => steps.push(a) });
+  const known = { packages: new Map(), infos: new Map() }, ask = () => loadRemoteLibrary({ user, licenses: [...licenses, ...licenses.slice(0, 50)], known, wait: 30, fetchStore: async () => { throw Error('offline'); }, onProgress: (...a) => steps.push(a) });
   const { items } = await ask();
   assert.ok(Math.max(...sizes) <= 250 && most === 1, 'small parts, one at a time'); assert.ok(items.length >= 1489 && items.length < 1499, String(items.length)); assert.ok(!items.some(i => i.id === 1010), 'expired');
   assert.equal(items.find(i => i.id === 1001).access, 'owned'); assert.equal(items.find(i => i.id === 1002).access, 'shared'); assert.deepEqual(steps.at(-1), ['apps', 1499, 1499]);
   sizes.length = 0; await ask(); assert.ok(sizes.every(n => n <= 10), 'only what is missing is asked again');
+});
+test('library: loads when Steam never answers about apps, from this PC and the store', async () => {
+  let asked = 0;
+  const user = { steamID: { accountid: 1 }, getUserOwnedApps: () => new Promise(() => {}), getProductInfo: async (apps, packages) => { if (apps.length) { asked++; return new Promise(() => {}); } return { packages: Object.fromEntries(packages.map(id => [id, { packageinfo: { appids: Array.from({ length: 900 }, (_, i) => i + 1) } }])) }; } };
+  const disk = async () => ({ packages: new Map(), infos: new Map(Array.from({ length: 500 }, (_, i) => [i + 1, { name: 'D' + i, type: 'game', assets: {} }])) }), stored = [];
+  const load = extra => loadRemoteLibrary({ user, licenses: [{ package_id: 1, owner_id: 1 }], wait: 20, fetchStore: async ids => { stored.push(...ids); return new Map(ids.filter(id => id <= 880).map(id => [id, { name: 'S' + id, type: 'game', assets: {} }])); }, ...extra });
+  assert.equal((await load({ disk })).items.length, 880); assert.equal(Math.min(...stored), 501, 'the store is only asked for what this PC does not know'); assert.ok(asked <= 6, 'gives up asking');
+  assert.equal((await load({ disk: () => new Promise(() => {}), fetchStore: async () => { throw Error(); } }).catch(error => error)).code, 'library_failed');
+});
+test('library: packages known on this PC are not asked again', async () => {
+  const asked = [], user = { steamID: { accountid: 1 }, getUserOwnedApps: async () => ({ apps: [] }), getProductInfo: async (apps, packages) => { asked.push(...packages); return { apps: {}, packages: { 2: { packageinfo: { appids: [20] } } } }; } };
+  const disk = async () => ({ packages: new Map([[1, [10]]]), infos: new Map([10, 20].map(id => [id, { name: 'G' + id, type: 'game', assets: {} }])) });
+  const { items } = await loadRemoteLibrary({ user, licenses: [{ package_id: 1, owner_id: 1 }, { package_id: 2, owner_id: 1 }], disk, fetchStore: async () => new Map(), wait: 30 });
+  assert.deepEqual(items.map(i => i.id), [10, 20]); assert.deepEqual(asked, [2]);
 });
 test('prices: only normal cards of that game count, answers are kept for a day, failures stop quietly', async () => {
   const { PriceBook, averagePrice } = require('../src/main/prices.cjs');

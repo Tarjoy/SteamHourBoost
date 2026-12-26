@@ -95,39 +95,48 @@ async function loadLocalLibrary({ root, account, files, appinfo, client, fetchSt
 }
 
 const EXPIRED = 8; // ELicenseFlags.Expired
+const MAX_SILENT = 6; // enough to split a part of 250 down to the one entry that is silent
+const within = (promise, ms) => { let timer; return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('silent')), ms); })]).finally(() => clearTimeout(timer)); };
 const chunk = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
 /**
  * Asks Steam for product data in small parts, one after the other. A part without an answer is asked again and then
- * split, so one silent entry can never hold up the rest. Returns how many entries stayed unanswered.
+ * split, so one silent entry can never hold up the rest. When nothing at all is answered it stops asking.
+ * Returns how many entries stayed unanswered.
  */
-async function askInParts(ids, ask, { size, wait = 15000, live = () => true, onDone = () => {} }) {
-  let lost = 0;
+async function askInParts(ids, ask, { size, wait = 15000, limit = MAX_SILENT, live = () => true, onDone = () => {} }) {
+  let lost = 0, silent = 0;
   const parts = chunk(ids, size).map(part => ({ part, tries: 0 }));
   while (parts.length) {
     if (!live()) throw new AppError('network');
     const { part, tries } = parts.shift();
-    let timer;
     try {
-      await Promise.race([ask(part), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('silent')), tries ? wait / 2 : wait); })]);
+      await within(ask(part), tries ? wait / 2 : wait);
+      silent = 0;
       onDone(part.length);
     } catch {
       if (!live()) throw new AppError('network');
+      if (++silent >= limit) { const rest = parts.reduce((n, p) => n + p.part.length, part.length); onDone(rest); return lost + rest; }
       if (tries < 1) parts.unshift({ part, tries: 1 });
       else if (part.length > 10) parts.unshift(...chunk(part, Math.ceil(part.length / 4)).map(p => ({ part: p, tries: 1 })));
       else { lost += part.length; onDone(part.length); }
-    } finally { clearTimeout(timer); }
+    }
   }
   return lost;
 }
 
 /**
  * Library of a QR session: the license list Steam sent, resolved through Steam's product data.
+ * Names come from the Steam client on this PC (`disk`) and the public store first: for some accounts Steam never
+ * answers when product data of apps is requested, so that is only asked for what is still missing.
  * `known` keeps what was already answered, so a dropped line or a refresh does not start over.
  */
-async function loadRemoteLibrary({ user, licenses = user.licenses || [], installed = new Map(), known = { packages: new Map(), infos: new Map() }, live, onProgress = () => {}, wait }) {
+async function loadRemoteLibrary({ user, licenses = user.licenses || [], installed = new Map(), known = { packages: new Map(), infos: new Map() }, disk = async () => null, fetchStore = storeItems, live, onProgress = () => {}, wait }) {
   const { packages, infos } = known, me = user.steamID?.accountid;
   const valid = licenses.filter(license => !(license.flags & EXPIRED));
+  // What Steam on this PC already knows is not asked again: that is most of it, and it is there at once.
+  const local = await within(disk(), wait || 15000).catch(() => null);
+  for (const { package_id: id } of valid) if (!packages.has(id) && local?.packages.has(id)) packages.set(id, local.packages.get(id));
   const newPackages = [...new Set(valid.map(l => l.package_id))].filter(id => !packages.has(id));
   let done = 0;
   const step = (name, total) => { done = 0; onProgress(name, 0, total); return { wait, live, onDone: n => { done += n; onProgress(name, done, total); } }; };
@@ -139,15 +148,25 @@ async function loadRemoteLibrary({ user, licenses = user.licenses || [], install
 
   const own = new Set(), all = new Set();
   for (const { package_id: id, owner_id: owner } of valid) for (const app of packages.get(id) || []) { all.add(app); if (!owner || owner === me) own.add(app); }
-  const newApps = [...all].filter(id => !infos.has(id));
-  lost += await askInParts(newApps, async part => {
+  for (const id of all) if (!infos.has(id) && local?.infos.get(id)?.name) infos.set(id, local.infos.get(id));
+  const newApps = [...all].filter(id => !infos.has(id)), apps = step('apps', newApps.length);
+  for (const part of chunk(newApps, 200)) {
+    if (live && !live()) throw new AppError('network');
+    let found;
+    try { found = await fetchStore(part); } catch { break; }
+    for (const [id, info] of found) infos.set(id, info);
+    apps.onDone(found.size);
+  }
+  // With only a few names missing one try is enough; most of these are not games.
+  const missing = newApps.filter(id => !infos.has(id));
+  lost += await askInParts(missing, async part => {
     const { apps } = await user.getProductInfo(part, [], true); // true: also fetch access tokens
     for (const id of part) { const common = apps[id]?.appinfo?.common; infos.set(id, common?.name ? { name: String(common.name), type: common.type, assets: assetsFromCommon(common) } : null); }
-  }, { size: 250, ...step('apps', newApps.length) });
+  }, { size: 250, ...apps, ...(missing.length < all.size / 10 ? { wait: (wait || 15000) / 6, limit: 1 } : { wait: (wait || 15000) / 3 }) });
 
   const minutes = new Map();
   try {
-    const { apps } = await user.getUserOwnedApps(user.steamID, { includePlayedFreeGames: true, includeFreeSub: true, skipUnvettedApps: false });
+    const { apps } = await within(user.getUserOwnedApps(user.steamID, { includePlayedFreeGames: true, includeFreeSub: true, skipUnvettedApps: false }), wait || 15000);
     for (const app of apps) minutes.set(app.appid, app.playtime_forever || 0);
   } catch { /* playtime is optional */ }
   const items = [];
@@ -159,4 +178,4 @@ async function loadRemoteLibrary({ user, licenses = user.licenses || [], install
   return { items: sortItems(items), coverage: 'full' };
 }
 
-module.exports = { isAppId, kindOf, makeItem, countItems, storeItems, lookupApp, loadLocalLibrary, loadRemoteLibrary };
+module.exports = { within, isAppId, kindOf, makeItem, countItems, storeItems, lookupApp, loadLocalLibrary, loadRemoteLibrary };

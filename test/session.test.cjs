@@ -241,7 +241,7 @@ test('qr: when Steam replaces the code, the new one is shown', async () => {
 function qr({ start } = {}) {
   const session = new EventEmitter(), user = new FakeUser(), log = [];
   Object.assign(session, { startWithQR: start || (async () => ({ qrChallengeUrl: 'https://s.team/q/1' })), cancelLoginAttempt() { this.cancelled = true; }, refreshToken: 'SECRET-TOKEN' });
-  const link = new QrConnection({ makeSession: () => session, makeUser: () => user, toQr: async u => 'png:' + u, libraryTimeout: 40 });
+  const link = new QrConnection({ makeSession: () => session, makeUser: () => user, toQr: async u => 'png:' + u, fetchStore: async () => new Map(), libraryTimeout: 40 });
   for (const e of ['qr', 'scanned', 'signedIn', 'account', 'library', 'failed', 'offline', 'online', 'tokenInvalid', 'blocked']) link.on(e, (...a) => log.push([e, ...a]));
   return { session, user, link, log, names: () => log.map(l => l[0]) };
 }

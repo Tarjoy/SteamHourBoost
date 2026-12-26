@@ -1,5 +1,6 @@
 **English**
 
+- **The library opens even when Steam does not answer.** For some accounts Steam never replies when asked for game names, and loading stopped at 25%. Names now come from Steam on your PC and the Steam store first.
 - **Sign-in no longer gets stuck at "Loading your library".** Large libraries, above all with Steam Families, could wait forever after the QR scan. The library now loads in small parts and shows how far it is.
 - **The QR code stays fresh.** Steam replaces it about every 20 seconds; the picture on screen now follows.
 - **CardBoost** can put the most valuable cards first, has a Smart mode and its own settings, can skip games, and grows a small farm while it runs.
@@ -15,6 +16,7 @@ Download the zip, extract it, open `SteamHourBoost.exe`. Steps: [README](https:/
 
 **Türkçe**
 
+- **Steam cevap vermese de kütüphane açılır.** Bazı hesaplarda Steam oyun adları sorulunca hiç cevap vermiyor, yükleme %25'te kalıyordu. Adlar artık önce bilgisayarındaki Steam'den ve Steam mağazasından alınır.
 - **Giriş artık "Kütüphanen yükleniyor" ekranında takılmaz.** Özellikle Steam Aile ile büyüyen kütüphanelerde QR okutulduktan sonra yükleme hiç bitmeyebiliyordu. Kütüphane artık küçük parçalarla yüklenir ve yüzdesi görünür.
 - **QR kodu hep güncel.** Steam kodu yaklaşık 20 saniyede bir yeniler, ekrandaki resim de artık onunla değişir.
 - **CardBoost** pahalı kartları öne alabilir. Akıllı modu ve kendi ayarları var, istenen oyunu atlar, çalışırken küçük bir tarla büyütür.

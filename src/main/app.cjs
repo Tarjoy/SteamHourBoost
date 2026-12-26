@@ -12,6 +12,7 @@ const { ImageStore, imageType } = require('./images.cjs');
 const { lookupApp, isAppId } = require('./library.cjs');
 const { AppError, codeOf } = require('./errors.cjs');
 const files = require('./steam-files.cjs');
+const appinfo = require('./appinfo.cjs');
 const { RunLog } = require('./run-log.cjs');
 const updates = require('./updates.cjs');
 const { PriceBook } = require('./prices.cjs');
@@ -91,7 +92,7 @@ function boot(overrides = {}) {
     prices: new PriceBook({ file: path.join(userData, 'prices.json'), fetch }),
     runLog: new RunLog(async () => path.join(await files.steamRoot(), 'logs', 'gameprocess_log.txt')),
     playtimes: async steamId => files.localPlaytimes(await files.steamRoot(), files.toAccountId(steamId)),
-    makeQr: () => new QrConnection({ toQr: text => QRCode.toDataURL(text, { width: 480, margin: 1, errorCorrectionLevel: 'M' }), installed, makePlayer: makeLocal, status: async () => client.status(await files.steamRoot()) }),
+    makeQr: () => new QrConnection({ toQr: text => QRCode.toDataURL(text, { width: 480, margin: 1, errorCorrectionLevel: 'M' }), installed, disk: async () => { const root = await files.steamRoot(), [infos, packages] = await Promise.all([appinfo.loadAppInfo(root), appinfo.loadPackageInfo(root)]); return { infos, packages }; }, makePlayer: makeLocal, status: async () => client.status(await files.steamRoot()) }),
     setClientHidden: () => shell.openExternal('steam://friends/status/invisible'),
     ...overrides.controller
   });
