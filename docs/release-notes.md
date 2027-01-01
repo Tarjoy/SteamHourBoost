@@ -1,5 +1,9 @@
 **English**
 
+- **CardBoost no longer redraws every second.** Prices arrived one game at a time, and each one redrew and reordered the page. They now load in groups and appear once, much sooner than before.
+
+From 1.4.0:
+
 - **New Stats page:** hours boosted, cards dropped and their value for this week, this month or the last year, day by day, with your most boosted games. Recording starts with this version and stays on your PC.
 - **Windows notifications** when a card drops or a session ends by itself. Never when you stop it yourself. Can be turned off in Settings.
 
@@ -17,6 +21,10 @@ Cards, prices aside, were tested with stand-in Steam data, not with a real accou
 Download the zip, extract it, open `SteamHourBoost.exe`. Steps: [README](https://github.com/Tarjoy/SteamHourBoost#install)
 
 **Türkçe**
+
+- **CardBoost artık her saniye yenilenmiyor.** Fiyatlar tek tek geliyor, her biri sayfayı yeniden çizip sırayı değiştiriyordu. Artık toplu gelir ve bir kerede görünür, eskisinden çok daha çabuk.
+
+1.4.0 ile gelenler:
 
 - **Yeni İstatistik sayfası:** Bu hafta, bu ay veya son bir yılda kasılan saatler, düşen kartlar ve değerleri, gün gün grafikle. En çok kasılan oyunların da burada. Kayıt bu sürümle başlar ve bilgisayarında kalır.
 - **Windows bildirimi:** Kart düşünce veya oturum kendiliğinden bitince haber verir. Sen durdurursan gelmez. Ayarlar'dan kapatılabilir.

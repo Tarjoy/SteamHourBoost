@@ -223,16 +223,18 @@ test('prices: only normal cards of that game count, answers are kept for a day, 
   const answer = { data: { results: [card('10-A', 'G Trading Card', '$0.10'), card('10-B', 'G Trading Card', '$0.20'), card('10-A (Foil)', 'G Foil Trading Card', '$9.00'), card('10-C', 'G Emoticon', '$5.00'), card('100-A', 'Other Trading Card', '$7.00')] } };
   assert.equal(averagePrice(10, answer), .15); assert.equal(averagePrice(11, answer), null); assert.equal(averagePrice(10, {}), null);
   const file = path.join(temp(), 'p.json'), asked = []; let now = 1e12;
-  const make = fetch => new PriceBook({ file, fetch, clock: () => now, gap: 0 });
+  const make = (fetch, at = file) => new PriceBook({ file: at, fetch, clock: () => now, gap: 0 }), wanted = url => JSON.parse(new URL(url).searchParams.get('qp'))[0].filters.Game.map(g => Number(g.slice(4)));
   const book = make(async (url, options) => { asked.push([url, options]); return Response.json(answer); });
-  await book.load([{ id: 10, name: 'G' }, { id: 11, name: 'H' }]);
-  assert.deepEqual([book.get(10), book.get(11), book.get(12)], [.15, null, undefined]);
-  assert.ok(asked.every(([url, o]) => new URL(url).origin === 'https://steamcommunity.com' && !o.headers.cookie), 'asked without the account');
-  assert.ok(asked.every(([url, o], i) => /^en/.test(o.headers['accept-language']) && url.includes('app_' + [10, 11][i])), 'asked in English and by AppID: a Turkish Windows gets other names and prices');
-  fs.writeFileSync(file + '2', JSON.stringify({ 10: { price: null, at: now } })); assert.equal(new PriceBook({ file: file + '2', fetch, clock: () => now }).get(10), undefined, 'empty answers of older versions are asked again');
-  const again = make(async () => { throw Error(); }); assert.equal(again.get(10), .15); now += 25 * 3600e3; assert.equal(again.get(10), undefined);
-  let tries = 0; const down = make(async () => { tries++; return Response.json({}, { status: 429 }); });
-  await down.load([1, 2, 3, 4, 5, 6].map(id => ({ id, name: 'x' }))); assert.equal(tries, 3); assert.equal(down.get(1), undefined);
+  await book.load([{ id: 10 }, { id: 11 }]);
+  assert.deepEqual([book.get(10), book.get(11), book.get(12)], [.15, null, undefined]); assert.equal(asked.length, 1, 'several games in one question');
+  assert.ok(asked.every(([url, o]) => new URL(url).origin === 'https://steamcommunity.com' && !o.headers.cookie && /^en/.test(o.headers['accept-language'])), 'asked without the account and in English');
+  await book.load([{ id: 10 }]); assert.equal(asked.length, 1); now += 25 * 3600e3; const again = make(async () => { throw Error(); }); await again.load([{ id: 10 }]); assert.equal(again.get(10), .15, 'an old price stays until there is a new one'); await book.load([{ id: 10 }]); assert.equal(asked.length, 2, 'asked again after a day');
+  fs.writeFileSync(file + '2', JSON.stringify({ 10: { price: null, at: now } })); assert.equal(make(fetch, file + '2').get(10), undefined, 'empty answers of older versions are asked again');
+  let tries = 0; const down = make(async () => { tries++; return Response.json({}, { status: 429 }); }, file + '3');
+  await down.load(Array.from({ length: 60 }, (_, i) => ({ id: i + 1 }))); assert.equal(tries, 6); assert.equal(down.get(1), undefined);
+  // 50 games: nothing shows until the end, one message, and an answer that was cut off is asked again in halves.
+  let done = 0, cut = true, early = false; const many = make(async url => { const ids = wanted(url), full = ids.map(id => card(id + '-A', 'G Trading Card', '$0.10')); early ||= many.get(1) !== undefined; if (cut) { cut = false; return Response.json({ data: { total_count: 150, results: full.slice(0, 2) } }); } return Response.json({ data: { total_count: full.length, results: full } }); }, file + '4');
+  await many.load(Array.from({ length: 50 }, (_, i) => ({ id: i + 1 })), { onDone: () => done++ }); assert.equal(done, 1); assert.equal(early, false); assert.ok(Array.from({ length: 50 }, (_, i) => many.get(i + 1)).every(p => p === .1));
 });
 test('themes: every one is complete and readable', () => {
   const css = fs.readFileSync(path.join(__dirname, '../src/renderer/css/themes.css'), 'utf8');

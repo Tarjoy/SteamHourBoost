@@ -429,7 +429,7 @@ class Controller extends EventEmitter {
   loadPrices() {
     if (!this.prices || !this.store.settings.cardPrices || this.pricing === this.cards) return;
     const cards = this.pricing = this.cards;
-    this.prices.load(cards.games.filter(g => g.remaining > 0), { live: () => this.cards === cards && this.store.settings.cardPrices, onPrice: () => this.changed() })
+    this.prices.load(cards.games.filter(g => g.remaining > 0), { live: () => this.cards === cards && this.store.settings.cardPrices, onDone: () => this.changed() })
       .finally(() => { if (this.pricing === cards) this.pricing = null; });
   }
 

@@ -8,7 +8,7 @@ import { deck, deckKey, updateDeck } from '../deck.js';
 
 const ui = { query: '', filter: 'remaining' };
 const MODES = ['one', 'together', 'smart'], ORDERS = ['value', 'drops', 'few', 'hours', 'fresh', 'name'];
-let parts = null, painted = '', dealt = '';
+let parts = null, painted = '', dealt = '', covers = new Map();
 
 export function render(root) {
   parts = null;
@@ -44,15 +44,23 @@ export function update(force = false) {
   const hand = deckKey(queue, ids);
   if (hand !== dealt) { dealt = hand; parts.deck.replaceChildren(deck(queue, ids)); } else updateDeck();
   // The album is only rebuilt when something it shows has changed.
-  const key = JSON.stringify([cards.updatedAt, cards.status, cards.priority, cards.skipped, cards.current, cards.queue.length, session.kind, session.status, connection.status, settings.cardOrder, settings.cardMode, settings.cardSkipNew, games.map(g => g.price)]);
+  const key = JSON.stringify([cards.updatedAt, cards.status === 'error', cards.priority, cards.skipped, cards.current, cards.queue.length, session.kind, session.status, connection.status, settings.cardOrder, settings.cardMode, settings.cardSkipNew, games.map(g => g.price)]);
   if (!force && key === painted) return;
   painted = key;
   if (ui.filter === 'skipped' && !cards.skipped.length) ui.filter = 'remaining';
   parts.bar.replaceChildren(tabs('tabs', [['remaining', t('c_remaining'), num(queue.length)], ['active', t('c_active'), num(cards.current.length)], ['done', t('c_done'), num(games.length - left.length)], ...(cards.skipped.length ? [['skipped', t('c_skipped'), num(cards.skipped.length)]] : []), ['all', t('f_all'), num(games.length)]], ui.filter, k => { ui.filter = k; update(true); }));
+  // Covers that are already on screen are kept, so a new order or a new price does not make them blink.
+  covers = new Map([...parts.album.querySelectorAll('.pack > .thumb')].map(node => [node.dataset.id, node]));
   const list = shown(), busy = session.status !== 'idle';
   parts.album.replaceChildren(...(list.length ? list.map(g => pack(g, busy))
     : cards.status === 'error' && !games.length ? [h('div.empty', h('button.btn.primary', { onclick: () => act('cardsRefresh') }, icon('arrows-clockwise', 14), t('retry')))]
       : [h('div.empty', h('p', games.length && !left.length && ui.filter === 'remaining' ? t('cards_none_left') : cards.updatedAt ? t('cards_none') : t('cards_loading')))]));
+}
+
+function picture(game) {
+  const node = covers.get(String(game.id)) || thumb(game.id, game.name);
+  node.dataset.id = game.id;
+  return node;
 }
 
 /** One game: what is left to drop as a pile of cards, and the set as a row of places to fill. */
@@ -61,7 +69,7 @@ function pack(game, busy) {
   const [status, tone] = !game.remaining ? ['c_done', 'done'] : isActive(game.id) ? (session.status === 'paused' ? ['c_paused', 'wait'] : ['c_running', 'active']) : skipped ? ['c_skipped', 'muted'] : cards.queue.includes(game.id) ? ['c_queued', ''] : settings.cardSkipNew && game.refundable ? ['c_refund', 'wait'] : ['', ''];
   const star = iconButton(first ? 'star-fill' : 'star', t(first ? 'c_first_off' : 'c_first_on'), () => act('cardsMark', 'priority', game.id), { class: 'star' + (first ? ' on' : ''), 'aria-pressed': String(first) });
   const pile = h('div.pile', { class: game.remaining ? '' : 'none', title: spent ? t('dropped_now', { n: spent }) : '' }, Array.from({ length: Math.min(4, Math.max(0, game.remaining - 1)) }, () => h('i')), h('b', game.remaining ? num(game.remaining) : icon('check', 18)));
-  return h('article.pack', { class: [skipped ? 'off' : '', isActive(game.id) ? 'on' : ''].filter(Boolean).join(' ') }, thumb(game.id, game.name),
+  return h('article.pack', { class: [skipped ? 'off' : '', isActive(game.id) ? 'on' : ''].filter(Boolean).join(' ') }, picture(game),
     h('div.pack-body',
       h('header', h('h3', { title: game.name }, game.name), star),
       h('p.pack-facts', h('span', hours(game.hours * 60)), game.price > 0 && h('span.price', { title: t('price_note') }, money(game.price)), status && h('span.chip', { class: tone }, t(status))),
