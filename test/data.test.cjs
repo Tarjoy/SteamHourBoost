@@ -178,7 +178,7 @@ test('settings: bad values are refused, damaged files fall back, old lists impor
 
 test('settings: themes of older versions become their closest new one', () => {
   const file = path.join(temp(), 's.json');
-  for (const [old, theme, mode] of [['midnight', 'aurora', 'dark'], ['light', 'cobalt', 'light'], ['sakura', 'candy', 'light'], ['amoled', 'mono', 'dark'], ['ocean', 'ocean', 'dark'], ['nonsense', 'aurora', 'dark']]) {
+  for (const [old, theme, mode] of [['midnight', 'aurora', 'dark'], ['light', 'cobalt', 'light'], ['mocha', 'latte', 'dark'], ['sunset', 'sunset', 'dark'], ['amoled', 'mono', 'dark'], ['ocean', 'ocean', 'dark'], ['nonsense', 'aurora', 'dark']]) {
     fs.writeFileSync(file, JSON.stringify({ settings: { theme: old } })); const { settings } = new Store(file); assert.deepEqual([settings.theme, settings.mode], [theme, mode], old);
   }
 });
@@ -228,6 +228,8 @@ test('prices: only normal cards of that game count, answers are kept for a day, 
   await book.load([{ id: 10, name: 'G' }, { id: 11, name: 'H' }]);
   assert.deepEqual([book.get(10), book.get(11), book.get(12)], [.15, null, undefined]);
   assert.ok(asked.every(([url, o]) => new URL(url).origin === 'https://steamcommunity.com' && !o.headers.cookie), 'asked without the account');
+  assert.ok(asked.every(([url, o], i) => /^en/.test(o.headers['accept-language']) && url.includes('app_' + [10, 11][i])), 'asked in English and by AppID: a Turkish Windows gets other names and prices');
+  fs.writeFileSync(file + '2', JSON.stringify({ 10: { price: null, at: now } })); assert.equal(new PriceBook({ file: file + '2', fetch, clock: () => now }).get(10), undefined, 'empty answers of older versions are asked again');
   const again = make(async () => { throw Error(); }); assert.equal(again.get(10), .15); now += 25 * 3600e3; assert.equal(again.get(10), undefined);
   let tries = 0; const down = make(async () => { tries++; return Response.json({}, { status: 429 }); });
   await down.load([1, 2, 3, 4, 5, 6].map(id => ({ id, name: 'x' }))); assert.equal(tries, 3); assert.equal(down.get(1), undefined);
@@ -239,7 +241,7 @@ test('themes: every one is complete and readable', () => {
   const light = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
   const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
   const store = new Store(path.join(temp(), 's.json'));
-  assert.equal(blocks.length, 24);
+  assert.equal(blocks.length, 48);
   for (const [, name, mode, body] of blocks) {
     const c = Object.fromEntries([...body.matchAll(/--([\w-]+): (#\w{6});/g)].map(m => [m[1], m[2]]));
     store.set({ theme: name, mode });

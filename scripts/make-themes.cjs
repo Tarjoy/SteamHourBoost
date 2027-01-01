@@ -3,18 +3,30 @@
 const fs = require('node:fs'), path = require('node:path');
 // surface: hue and strength of the backgrounds. main / second: [lightness, chroma, hue] in dark mode, [..] in light mode.
 const PALETTES = {
-  aurora: { surface: [268, 1.1], main: [[.85, .17, 168], [.5, .12, 172]], second: [[.72, .2, 305], [.58, .23, 300]] },
-  tropic: { surface: [215, 1.15], main: [[.84, .14, 195], [.5, .1, 210]], second: [[.76, .18, 45], [.68, .2, 42]] },
-  cobalt: { surface: [264, 1.5], main: [[.72, .16, 255], [.5, .23, 262]], second: [[.76, .17, 20], [.66, .21, 18]] },
-  nebula: { surface: [288, 1.5], main: [[.76, .2, 325], [.52, .25, 325]], second: [[.72, .17, 262], [.56, .22, 270]] },
-  grape: { surface: [305, 1.45], main: [[.76, .17, 302], [.5, .25, 298]], second: [[.8, .16, 60], [.7, .18, 50]] },
-  candy: { surface: [345, 1.25], main: [[.78, .17, 352], [.55, .23, 356]], second: [[.8, .13, 220], [.62, .15, 235]] },
-  cherry: { surface: [12, 1.25], main: [[.72, .19, 15], [.53, .22, 20]], second: [[.8, .16, 70], [.7, .18, 60]] },
-  ember: { surface: [35, 1.05], main: [[.77, .18, 50], [.54, .18, 40]], second: [[.68, .22, 18], [.6, .24, 15]] },
-  honey: { surface: [262, 1.25], main: [[.87, .16, 88], [.52, .12, 75]], second: [[.74, .18, 35], [.68, .2, 38]] },
-  lime: { surface: [155, 1.1], main: [[.88, .21, 128], [.5, .15, 138]], second: [[.82, .14, 185], [.6, .11, 190]] },
-  ocean: { surface: [240, 1.35], main: [[.8, .14, 222], [.5, .16, 245]], second: [[.84, .16, 165], [.62, .14, 165]] },
-  mono: { surface: [0, 0], main: [[1, 0, 0], [.2, 0, 0]], second: [[.72, 0, 0], [.5, 0, 0]] }
+  aurora: { surface: [258, 1.15], main: [[.86, .16, 168], [.5, .12, 172]], second: [[.76, .16, 300], [.6, .22, 300]] },
+  tropic: { surface: [205, 1.1], main: [[.78, .16, 38], [.55, .19, 35]], second: [[.85, .13, 190], [.66, .12, 200]] },
+  cobalt: { surface: [262, 1.9], main: [[.79, .13, 245], [.5, .22, 262]], second: [[.88, .16, 92], [.76, .16, 80]] },
+  nebula: { surface: [292, 1.6], main: [[.8, .16, 335], [.54, .24, 335]], second: [[.84, .12, 210], [.66, .14, 225]] },
+  grape: { surface: [312, 1.35], main: [[.83, .12, 312], [.5, .22, 308]], second: [[.88, .17, 125], [.68, .17, 135]] },
+  candy: { surface: [350, 1.2], main: [[.83, .12, 356], [.57, .22, 0]], second: [[.84, .11, 225], [.68, .14, 235]] },
+  cherry: { surface: [14, 1.25], main: [[.77, .16, 20], [.54, .21, 22]], second: [[.9, .1, 88], [.76, .15, 75]] },
+  ember: { surface: [42, .95], main: [[.81, .15, 58], [.55, .16, 45]], second: [[.76, .16, 8], [.63, .21, 12]] },
+  honey: { surface: [252, .8], main: [[.88, .15, 90], [.53, .12, 78]], second: [[.8, .11, 180], [.62, .11, 185]] },
+  lime: { surface: [142, .95], main: [[.89, .19, 126], [.51, .15, 136]], second: [[.9, .14, 98], [.76, .15, 90]] },
+  ocean: { surface: [236, 1.4], main: [[.85, .12, 212], [.51, .14, 238]], second: [[.87, .14, 160], [.68, .14, 165]] },
+  mono: { surface: [0, 0], main: [[.97, 0, 0], [.25, 0, 0]], second: [[.72, 0, 0], [.55, 0, 0]] },
+  latte: { surface: [58, .6], main: [[.85, .08, 66], [.49, .08, 52]], second: [[.82, .09, 155], [.63, .1, 155]] },
+  lavender: { surface: [286, .95], main: [[.83, .1, 288], [.53, .18, 285]], second: [[.84, .11, 350], [.7, .15, 355]] },
+  mint: { surface: [176, .9], main: [[.9, .11, 172], [.5, .1, 178]], second: [[.8, .11, 258], [.6, .17, 260]] },
+  sunset: { surface: [328, 1.3], main: [[.82, .15, 60], [.57, .18, 42]], second: [[.76, .18, 358], [.64, .22, 0]] },
+  sakura: { surface: [350, .5], main: [[.87, .08, 0], [.56, .17, 2]], second: [[.84, .1, 145], [.64, .12, 148]] },
+  nordic: { surface: [248, .6], main: [[.85, .07, 218], [.49, .09, 240]], second: [[.8, .1, 40], [.66, .14, 38]] },
+  forest: { surface: [156, .65], main: [[.84, .12, 145], [.47, .11, 150]], second: [[.82, .13, 65], [.66, .15, 55]] },
+  wine: { surface: [4, 1.1], main: [[.87, .12, 84], [.52, .12, 70]], second: [[.76, .15, 2], [.58, .2, 10]] },
+  galaxy: { surface: [276, 2], main: [[.91, .15, 102], [.52, .2, 280]], second: [[.78, .17, 345], [.66, .2, 345]] },
+  coral: { surface: [300, .75], main: [[.79, .14, 28], [.57, .19, 28]], second: [[.85, .11, 185], [.66, .11, 190]] },
+  jade: { surface: [168, 1.2], main: [[.85, .15, 158], [.48, .11, 162]], second: [[.88, .14, 88], [.75, .15, 80]] },
+  retro: { surface: [212, .6], main: [[.77, .15, 42], [.55, .18, 36]], second: [[.8, .09, 222], [.58, .11, 230]] }
 };
 
 function hex([L, C, H]) {
@@ -32,17 +44,17 @@ function readable([L, C, H], backgrounds, min, step) { let out; do { out = hex([
 function tokens({ surface: [h, k], main, second }, dark) {
   const mono = k === 0, s = (L, C) => hex([L, C * k, h]);
   const base = dark
-    ? mono ? { frame: '#000000', panel: '#0b0b0b', raised: '#202020', well: '#000000', line: '#343434' } : { frame: s(.17, .04), panel: s(.215, .045), raised: s(.31, .06), well: s(.125, .032), line: s(.4, .07) }
-    : { frame: s(.915, .035), panel: s(.988, .006), raised: s(.95, .021), well: s(.895, .035), line: s(.86, .042) };
+    ? { frame: s(.29, .048), panel: s(.34, .052), raised: s(.42, .062), well: s(.255, .042), line: s(.52, .065) }
+    : { frame: s(.925, .038), panel: s(.99, .006), raised: s(.955, .021), well: s(.91, .034), line: s(.86, .042) };
   const accent = readable(main[dark ? 0 : 1], [base.panel, base.raised], 4.5, dark ? .01 : -.01), [, mc, mh] = main[0], [, sc, sh] = second[0];
-  const glow = (c, hue, a) => (mono ? (dark ? '#ffffff' : '#ffffff') : hex(dark ? [.5, c, hue] : [.86, c * .6, hue])) + a;
+  const glow = (c, hue, a) => (mono ? (dark ? '#ffffff' : '#ffffff') : hex(dark ? [.58, c * .9, hue] : [.86, c * .6, hue])) + a;
   return {
     ...base,
-    text: dark ? s(.97, .01) : s(.24, .045), muted: readable(dark ? [.76, .05 * k, h] : [.5, .055 * k, h], [base.panel, base.frame, base.raised], 4.6, dark ? .01 : -.01),
+    text: dark ? s(.97, .01) : s(.24, .045), muted: readable(dark ? [.8, .035 * k, h] : [.5, .055 * k, h], [base.panel, base.frame, base.raised], 4.6, dark ? .01 : -.01),
     accent, 'on-accent': dark ? hex([.2, mono ? 0 : .06, mh]) : '#ffffff', tint: accent + (dark ? '26' : '1f'), second: hex(second[dark ? 0 : 1]),
     ok: readable(dark ? [.84, .17, 155] : [.5, .14, 152], [base.panel, base.raised], 4.5, dark ? .01 : -.01), warn: readable(dark ? [.83, .15, 72] : [.52, .13, 62], [base.panel], 4.5, dark ? .01 : -.01), bad: readable(dark ? [.75, .16, 22] : [.53, .21, 27], [base.panel, base.raised], 4.5, dark ? .01 : -.01),
     shade: dark ? base.well + 'd9' : hex([.24, .045 * k, h]) + '40',
-    sky: `radial-gradient(75% 130% at 8% -25%, ${glow(mc, mh, dark ? (mono ? '14' : '8c') : 'ff')}, transparent 70%), radial-gradient(70% 120% at 98% 122%, ${glow(sc, sh, dark ? (mono ? '10' : '80') : 'ff')}, transparent 70%)`
+    sky: `radial-gradient(75% 130% at 8% -25%, ${glow(mc, mh, dark ? (mono ? '1c' : '85') : 'ff')}, transparent 70%), radial-gradient(70% 120% at 98% 122%, ${glow(sc, sh, dark ? (mono ? '14' : '70') : 'ff')}, transparent 70%)`
   };
 }
 let css = '/* Written by scripts/make-themes.cjs. Every colour in the app comes from these tokens; --sky is the light behind the window frame. */\n';

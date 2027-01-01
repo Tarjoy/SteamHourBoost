@@ -4,7 +4,7 @@ import { languages, language, t } from '../i18n.js';
 import { act, store } from '../store.js';
 import { toast } from '../overlay.js';
 
-export const THEMES = [['aurora', 'Aurora'], ['tropic', 'Tropic'], ['cobalt', 'Cobalt'], ['nebula', 'Nebula'], ['grape', 'Grape'], ['candy', 'Candy'], ['cherry', 'Cherry'], ['ember', 'Ember'], ['honey', 'Honey'], ['lime', 'Lime'], ['ocean', 'Ocean'], ['mono', 'Mono']];
+export const THEMES = ['aurora', 'tropic', 'cobalt', 'nebula', 'grape', 'candy', 'cherry', 'ember', 'honey', 'lime', 'ocean', 'mono', 'latte', 'lavender', 'mint', 'sunset', 'sakura', 'nordic', 'forest', 'wine', 'galaxy', 'coral', 'jade', 'retro'];
 const MODES = [['dark', 'moon'], ['light', 'sun'], ['auto', 'circle-half']];
 export function render(root) {
   const { settings, savedLogin } = store.state, top = root.dataset.view === 'settings' ? root.querySelector('.scroll')?.scrollTop : 0;
@@ -14,7 +14,7 @@ export function render(root) {
   const scroll = h('div.scroll', h('div.settings',
     h('h2', t('appearance')),
     h('div.modes', { role: 'group', 'aria-label': t('appearance') }, MODES.map(([id, glyph]) => h('button', { type: 'button', 'aria-pressed': String(settings.mode === id), onclick: () => set('mode', id) }, icon(glyph, 18), t('mode_' + id)))),
-    h('div.themes', { role: 'group', 'aria-label': t('theme') }, THEMES.map(([id, name]) => h('button.theme', { type: 'button', 'aria-pressed': String(settings.theme === id), onclick: () => set('theme', id) }, h('span', { 'data-theme': id, 'data-mode': document.documentElement.dataset.mode }, h('i'), h('i'), h('i')), name))),
+    h('div.themes', { role: 'group', 'aria-label': t('theme') }, THEMES.map(id => h('button.theme', { type: 'button', 'aria-pressed': String(settings.theme === id), onclick: () => set('theme', id) }, h('span', { 'data-theme': id, 'data-mode': document.documentElement.dataset.mode }, h('i'), h('i'), h('i')), id[0].toUpperCase() + id.slice(1)))),
     opt(t('language'), null, select(Object.entries(languages).map(([id, l]) => [id, l.name]), language(), value => set('language', value), t('language'))),
     h('h2', t('connection')),
     opt(t('visibility'), t('v_' + settings.visibility + '_desc'), select(['follow', 'hidden', 'online'].map(v => [v, t('v_' + v)]), settings.visibility, value => set('visibility', value), t('visibility'))),

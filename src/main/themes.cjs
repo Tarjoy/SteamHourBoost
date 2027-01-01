@@ -2,51 +2,99 @@
 /** Written by scripts/make-themes.cjs: window colour of every theme before the page is drawn. */
 module.exports = {
   aurora: {
-    dark: '#070e22',
-    light: '#d8e3fe'
+    dark: '#192c46',
+    light: '#d8e8ff'
   },
   tropic: {
-    dark: '#001317',
-    light: '#c6eaf4'
+    dark: '#013237',
+    light: '#c7eff4'
   },
   cobalt: {
-    dark: '#030d29',
-    light: '#d5e3ff'
+    dark: '#102858',
+    light: '#dbe7fc'
   },
   nebula: {
-    dark: '#0f0927',
-    light: '#e1dffd'
+    dark: '#2d224e',
+    light: '#e6e2fe'
   },
   grape: {
-    dark: '#150723',
-    light: '#ebdbff'
+    dark: '#362142',
+    light: '#f1defe'
   },
   candy: {
-    dark: '#1e0514',
-    light: '#fad8ea'
+    dark: '#401e2f',
+    light: '#fddcea'
   },
   cherry: {
-    dark: '#210509',
-    light: '#ffd8db'
+    dark: '#441d22',
+    light: '#fddddf'
   },
   ember: {
-    dark: '#1e0804',
-    light: '#fadbd3'
+    dark: '#3e2319',
+    light: '#fddfd4'
   },
   honey: {
-    dark: '#040e25',
-    light: '#d5e4fe'
+    dark: '#1d2d3e',
+    light: '#d8e8fb'
   },
   lime: {
-    dark: '#001507',
-    light: '#d0ebd8'
+    dark: '#1e311c',
+    light: '#d9edd7'
   },
   ocean: {
-    dark: '#001120',
-    light: '#cae8fd'
+    dark: '#002f46',
+    light: '#cdebff'
   },
   mono: {
-    dark: '#000000',
-    light: '#e3e3e3'
+    dark: '#2b2b2b',
+    light: '#e6e6e6'
+  },
+  latte: {
+    dark: '#36281d',
+    light: '#f3e3d8'
+  },
+  lavender: {
+    dark: '#292841',
+    light: '#e3e3fe'
+  },
+  mint: {
+    dark: '#0f322a',
+    light: '#d0eee5'
+  },
+  sunset: {
+    dark: '#3c1f3b',
+    light: '#f9dbf7'
+  },
+  sakura: {
+    dark: '#35272d',
+    light: '#f1e1e8'
+  },
+  nordic: {
+    dark: '#202d39',
+    light: '#dbe8f5'
+  },
+  forest: {
+    dark: '#1e3025',
+    light: '#daebdf'
+  },
+  wine: {
+    dark: '#411f28',
+    light: '#fedce3'
+  },
+  galaxy: {
+    dark: '#20235a',
+    light: '#dfe5ff'
+  },
+  coral: {
+    dark: '#2e273b',
+    light: '#e9e2f7'
+  },
+  jade: {
+    dark: '#013426',
+    light: '#caf1e0'
+  },
+  retro: {
+    dark: '#192f34',
+    light: '#d6ebef'
   }
 };

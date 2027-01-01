@@ -1,6 +1,6 @@
 import { cover, h, thumb, toggle } from '../dom.js';
 import { icon } from '../icons.js';
-import { clock, hours, span, t, timeOf } from '../i18n.js';
+import { clock, hours, num, span, t, timeOf } from '../i18n.js';
 import { act, elapsed, playedFor, store } from '../store.js';
 import { startBoost } from '../actions.js';
 import { go } from '../app.js';
@@ -25,12 +25,12 @@ function minuteRing() {
     draw('circle', { cx: 100, cy: 100, r: 92, class: 'track' }), ...marks, fill, draw('g', { class: 'head' }, draw('circle', { cx: 100, cy: 8, r: 4.2 }))) };
 }
 
-/** The games ride around the clock. The one at the top is shown larger, its artwork lights the room, and they take turns. */
+/** The games ride around the clock. The one at the top is shown larger, and they take turns. Free places stay visible. */
 function showcase(ids, centre) {
-  const mood = h('div.mood', { 'aria-hidden': 'true' }), title = h('b.title'), ring = minuteRing(), n = ids.length || 8, crowd = n <= 8 ? 'few' : n <= 16 ? 'some' : n <= 24 ? 'many' : 'full';
-  const seats = ids.length ? ids.map(id => h('button.seat', { type: 'button', 'aria-label': nameOf(id), title: nameOf(id), onclick: () => show(id) }, cover(h('span.cover'), id, nameOf(id), n > 12)))
-    : Array.from({ length: n }, () => h('div.seat', h('span.cover.vacant')));
-  const wheel = h('div.wheel', { class: crowd }, h('div.wave'), ring.node, seats, h('div.hub', centre));
+  const title = h('b.title'), ring = minuteRing(), n = Math.max(8, ids.length), free = store.state.session.status === 'idle', crowd = n <= 8 ? 'few' : n <= 16 ? 'some' : n <= 24 ? 'many' : 'full';
+  const seats = [...ids.map(id => h('button.seat', { type: 'button', 'aria-label': nameOf(id), title: nameOf(id), onclick: () => show(id) }, cover(h('span.cover'), id, nameOf(id), n > 12))),
+    ...Array.from({ length: n - ids.length }, () => (free ? h('button.seat', { type: 'button', title: t('add_games'), 'aria-label': t('add_games'), onclick: () => go('library') }, h('span.cover.vacant', icon('plus', 20))) : h('div.seat', h('span.cover.vacant'))))];
+  const wheel = h('div.wheel', { class: crowd }, h('div.orbit'), h('div.wave'), ring.node, seats, h('div.hub', centre));
   let turned = 0;
   function show(id) {
     const at = Math.max(0, ids.indexOf(id));
@@ -40,12 +40,10 @@ function showcase(ids, centre) {
     front = ids[at];
     title.textContent = nameOf(front);
     for (const [key, row] of parts?.rows || []) row.node.classList.toggle('front', key === front);
-    const light = h('img', { alt: '', src: 'shb://cover/' + front });
-    light.addEventListener('load', () => { const old = [...mood.children]; mood.append(light); void light.offsetWidth; light.classList.add('on'); setTimeout(() => old.forEach(img => img.remove()), 1300); });
     if (parts) parts.turned = Date.now();
   }
   const next = () => { if (ids.length > 1 && !wheel.matches(':has(.seat:hover, .seat:focus-visible)')) show(ids[(ids.indexOf(front) + 1) % ids.length]); };
-  return { mood, title, wheel, ring, show, next };
+  return { title, wheel, ring, show, next };
 }
 
 export function render(root) {
@@ -72,7 +70,7 @@ export function render(root) {
   scene = showcase(ids, centre);
   if (busy) time.after(scene.title);
   parts = { reply: null, scene, pops, lit: -1, minute: Math.floor(elapsed() / 60), turned: Date.now(), time, state, facts, note, rows, facted: '' };
-  root.replaceChildren(h('div.view', h('div.home', { class: session.status }, scene.mood, h('div.stage', scene.wheel), h('div.side', h('div.side-scroll', side), replyBox()))));
+  root.replaceChildren(h('div.view', h('div.home', { class: session.status }, h('div.stage', scene.wheel), h('div.side', h('div.side-scroll', side), replyBox()))));
   scene.show(ids.includes(front) ? front : ids[0]);
   update();
 }
@@ -144,7 +142,10 @@ export function update() {
   const live = Object.values(session.seen).filter(Boolean).length;
   set(parts.note, session.status === 'running' && live ? t('steam_sees', { a: live, b: session.active.length }) : '');
   const total = session.active.reduce((sum, id) => sum + playedFor(id), 0);
-  const figures = [busy && [t('all_games'), span(total)], busy && session.stopAt && [t('auto_stop'), t('stops_at', { time: timeOf(session.stopAt) })], (credited > 0 || !busy) && [t('earned'), credited ? hours(credited) : t('minutes', { n: 0 })]].filter(Boolean);
+  const drops = store.state.cards.games.reduce((sum, g) => sum + g.remaining, 0), slots = n => t('slots', { n });
+  const stop = [t('auto_stop'), session.stopAt ? t('stops_at', { time: timeOf(session.stopAt) }) : store.state.settings.stopAfter && !busy ? t('hours', { n: store.state.settings.stopAfter / 60 }) : t('t_off')], earned = [t('earned'), credited ? hours(credited) : t('minutes', { n: 0 })];
+  const figures = busy ? [[t('all_games'), span(total)], [t('games'), slots(session.active.length)], earned, stop]
+    : [[t('selected_games'), slots(store.state.selected.length)], [t('library'), num(store.library.length)], earned, drops ? [t('c_drops'), num(drops)] : stop];
   const key = JSON.stringify(figures);
-  if (key !== parts.facted) { parts.facted = key; parts.facts.replaceChildren(...figures.flatMap(([name, value]) => [h('dt', name), h('dd', value)])); }
+  if (key !== parts.facted) { parts.facted = key; parts.facts.replaceChildren(...figures.map(([name, value]) => h('div', h('dt', name), h('dd', value)))); }
 }

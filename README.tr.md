@@ -61,12 +61,12 @@ Hangi oyunlarda düşecek kart kaldığını kendi Steam rozet sayfandan okur ve
 - **Sıra:** en pahalı kartlar, en çok veya en az kartı kalan, oynama süresi ya da isim. Yıldızlı oyunlar hep öndedir.
 - **Üç çalışma şekli:** tek tek, 32 oyuna kadar birlikte veya Akıllı. Akıllı, oyunları birkaç saat birlikte ısıtır, sonra kartları tek tek toplar.
 - **Dokunmadıkları:** atladığın oyunlar, hâlâ iade edebileceğin oyunlar ve uzun süre kart düşürmeyenler.
-- **Çalışırken küçük bir tarla büyür.** Olgunlaşan her bitki gerçekten düşmüş bir karttır.
+- **Çalışırken masada kartların durur.** Bekleyenler kapalıdır, bir kart ancak gerçekten düşünce açılır.
 
 ![CardBoost](docs/tr/cards.png)
 
 ### Temalar ve diller
-12 tema. Her biri koyu ve beyaz, istersen Windows'a uyar. Dokuz dil: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
+24 tema. Her biri koyu ve beyaz, istersen Windows'a uyar. Dokuz dil: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
 
 ![Ayarlar](docs/tr/themes.png)
 

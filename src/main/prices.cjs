@@ -5,7 +5,7 @@
  */
 const fs = require('node:fs');
 const MARKET = 'https://steamcommunity.com/market/actions?q=Search&qp=';
-const DAY = 24 * 3600 * 1000;
+const DAY = 24 * 3600 * 1000, FORMAT = 2; // answers saved by older versions are asked again
 
 const dollars = text => { const m = /^\$\s?([\d,]+(?:\.\d+)?)/.exec(String(text || '').trim()); return m ? Number(m[1].replaceAll(',', '')) : 0; };
 
@@ -23,11 +23,12 @@ class PriceBook {
     try { const saved = JSON.parse(fs.readFileSync(file, 'utf8')); if (saved && typeof saved === 'object' && !Array.isArray(saved)) this.known = saved; } catch { /* first run */ }
   }
   /** null: Steam lists no card of this game right now. undefined: not asked yet. */
-  get(id) { const entry = Object.hasOwn(this.known, id) ? this.known[id] : null; return entry && this.clock() - entry.at < DAY && (entry.price === null || entry.price > 0) ? entry.price : undefined; }
+  get(id) { const entry = Object.hasOwn(this.known, id) ? this.known[id] : null; return entry && entry.v === FORMAT && this.clock() - entry.at < DAY && (entry.price === null || entry.price > 0) ? entry.price : undefined; }
 
-  async ask({ id, name }) {
-    const query = [{ appid: 753, filters: {}, price: { eCurrency: 1 }, accessoryFilters: {}, strQuery: name + ' Trading Card', count: 100 }];
-    const response = await this.fetch(MARKET + encodeURIComponent(JSON.stringify(query)), { headers: { 'x-valve-request-type': 'queryAction' }, signal: AbortSignal.timeout(15000) });
+  /** Asked by AppID, and always in English: otherwise Steam answers in the language of Windows, with other card names and prices like $0,15. */
+  async ask({ id }) {
+    const query = [{ appid: 753, filters: { Game: ['app_' + id] }, price: { eCurrency: 1 }, accessoryFilters: {}, strQuery: '', count: 100 }];
+    const response = await this.fetch(MARKET + encodeURIComponent(JSON.stringify(query)), { headers: { 'x-valve-request-type': 'queryAction', 'accept-language': 'en-US,en' }, signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw Error('status ' + response.status);
     return averagePrice(id, await response.json());
   }
@@ -38,7 +39,7 @@ class PriceBook {
     for (const game of games) {
       if (this.get(game.id) !== undefined) continue;
       if (!live() || failures >= 3) break;
-      try { this.known[game.id] = { price: await this.ask(game), at: this.clock() }; failures = 0; if (live()) onPrice(game.id); } catch { failures++; }
+      try { this.known[game.id] = { price: await this.ask(game), at: this.clock(), v: FORMAT }; failures = 0; if (live()) onPrice(game.id); } catch { failures++; }
       await new Promise(resolve => setTimeout(resolve, this.gap));
     }
     try { fs.writeFileSync(this.file, JSON.stringify(this.known)); } catch { /* asked again next time */ }

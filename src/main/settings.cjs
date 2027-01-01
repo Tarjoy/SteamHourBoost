@@ -7,7 +7,7 @@ const { isAppId } = require('./library.cjs');
 
 const THEMES = require('./themes.cjs');
 /** Themes up to 1.1.0 and what is closest to them now. */
-const OLD_THEMES = { midnight: 'aurora', rose: 'candy', amoled: 'mono', amethyst: 'grape', light: 'cobalt', crimson: 'cherry', forest: 'lime', sunset: 'ember', arctic: 'ocean', carbon: 'ember', neon: 'nebula', mocha: 'honey', sakura: 'candy' };
+const OLD_THEMES = { midnight: 'aurora', rose: 'candy', amoled: 'mono', amethyst: 'grape', light: 'cobalt', crimson: 'cherry', arctic: 'ocean', carbon: 'ember', neon: 'nebula', mocha: 'latte' };
 
 const MAX_LISTS = 3, MAX_GAMES = 32, MAX_NAME = 40;
 const oneOf = (...values) => value => values.includes(value);
@@ -70,7 +70,7 @@ class Store {
       if (raw && typeof raw === 'object') for (const key of Object.keys(this.data)) if (typeof raw[key] === typeof this.data[key] && raw[key]) this.data[key] = raw[key];
     } catch { /* first run or damaged file */ }
     const saved = { ...this.data.settings };
-    if (Object.hasOwn(OLD_THEMES, saved.theme)) { if (['light', 'sakura'].includes(saved.theme)) saved.mode = 'light'; saved.theme = OLD_THEMES[saved.theme]; }
+    if (Object.hasOwn(OLD_THEMES, saved.theme)) { if (saved.theme === 'light') saved.mode = 'light'; saved.theme = OLD_THEMES[saved.theme]; }
     this.settings = Object.fromEntries(Object.entries(SCHEMA).map(([key, [fallback, valid]]) => [key, valid(saved[key]) ? saved[key] : fallback]));
   }
 

@@ -4,7 +4,7 @@ import { clock, eventText, languages, num, setLanguage, t, timeOf } from './i18n
 import { act, connected, elapsed, setLibrary, setState, store } from './store.js';
 import { closePopover, openPopover, refreshPopover, toast } from './overlay.js';
 import { greenNote, startBoost, toggleGame } from './actions.js';
-import { updateFarm } from './farm.js';
+import { updateDeck } from './deck.js';
 import * as home from './views/home.js';
 import * as library from './views/library.js';
 import * as connect from './views/connect.js';
@@ -89,16 +89,15 @@ function dock() {
   if (key !== slots) {
     const before = new Map([...$('rack').children].filter(n => n.dataset.id).map(n => [Number(n.dataset.id), n]));
     slots = key;
-    $('rack').replaceChildren(...Array.from({ length: 32 }, (_, i) => {
-      const id = ids[i];
-      if (!id) return h('div.slot', { role: 'listitem', 'aria-label': t('slot_empty') });
+    $('rack').replaceChildren(...ids.map(id => {
       const name = store.byId.get(id)?.name || s.cards.games.find(g => g.id === id)?.name || 'App ' + id, old = before.get(id);
       const label = busy ? name : t('slot_remove', { name });
       if (old) { old.disabled = busy; old.title = name; old.setAttribute('aria-label', label); return old; }
-      const slot = h('button.slot.filled', { type: 'button', title: name, 'aria-label': label, disabled: busy, onclick: () => toggleGame(id) }, [...thumb(id, name).childNodes]);
+      const slot = h('button.slot.filled', { type: 'button', title: name, 'aria-label': label, disabled: busy, onclick: () => toggleGame(id) }, h('span.face', [...thumb(id, name).childNodes], h('span.off', icon('x', 14))));
       slot.dataset.id = id;
       return slot;
-    }));
+    }), ...(busy || ids.length >= 32 ? [] : [h('button.slot.add', { type: 'button', title: t('add_games'), 'aria-label': t('add_games'), onclick: () => go('library') }, icon('plus', 20), !ids.length && h('b', t('add_games')))]));
+    $('rack').classList.toggle('bare', !ids.length);
   }
   document.querySelector('.dock').className = 'dock ' + session.status;
   $('dock-state').textContent = busy ? t(session.status === 'paused' ? 'ss_paused_' + session.reason : 'ss_' + session.status, { n: ids.length }) : ids.length ? t('slots', { n: ids.length }) : t('ss_empty');
@@ -118,7 +117,7 @@ function dock() {
   $('status-text').textContent = t('st_' + c.status) + (c.counts && c.steamId ? '. ' + t('counts', { games: num(c.counts.games), software: num(c.counts.software) }) : '');
   tick();
 }
-function tick() { if (!store.state) return; $('dock-time').textContent = clock(elapsed()); if (shown === 'home') home.update(); else if (shown === 'cards' && store.state.session.kind === 'cards') updateFarm(); }
+function tick() { if (!store.state) return; $('dock-time').textContent = clock(elapsed()); if (shown === 'home') home.update(); else if (shown === 'cards' && store.state.session.kind === 'cards') updateDeck(); }
 
 function chrome() {
   for (const [id, glyph, key, method] of [['win-min', 'minus', 'minimize', 'minimize'], ['win-max', store.maximized ? 'corners-in' : 'square', store.maximized ? 'restore' : 'maximize', 'toggleMaximize'], ['win-close', 'x', 'close', 'close']]) {

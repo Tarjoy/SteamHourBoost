@@ -61,12 +61,12 @@ Shows which games still have trading cards to drop, read from your own Steam bad
 - **Order:** most valuable cards first, most or fewest drops left, playtime, or name. Starred games always go first.
 - **Three ways to run:** one at a time, up to 32 together, or Smart, which warms games up together for a few hours and then collects their cards one by one.
 - **Leaves alone** the games you skip, games you could still refund, and games that drop nothing for too long.
-- **A small farm** grows while it runs. Every ripe plant is a card that really dropped.
+- **A hand of cards** on the table while it runs: cards still to come lie face down, and a card only turns over when it really dropped.
 
 ![CardBoost](docs/en/cards.png)
 
 ### Themes and languages
-12 themes, each in dark and light, or following Windows. Nine languages: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
+24 themes, each in dark and light, or following Windows. Nine languages: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
 
 ![Settings](docs/en/themes.png)
 
