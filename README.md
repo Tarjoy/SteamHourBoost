@@ -65,6 +65,11 @@ Shows which games still have trading cards to drop, read from your own Steam bad
 
 ![CardBoost](docs/en/cards.png)
 
+### Stats
+Hours boosted and cards dropped this week, this month or over the last year, with the most boosted games. Recorded by the app on your PC, starting with version 1.4.0.
+
+![Stats](docs/en/stats.png)
+
 ### Themes and languages
 24 themes, each in dark and light, or following Windows. Nine languages: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
 
@@ -74,6 +79,7 @@ Shows which games still have trading cards to drop, read from your own Steam bad
 Write your own text on the Home page and switch it on. While a session runs, friends who message you get that answer, at most once in 30 minutes and never while you are chatting with them yourself. Off by default.
 
 ### Also
+- **Windows notifications** when a card drops or a session ends by itself. Never when you stop it. You can turn them off in Settings.
 - **Play while it runs.** If Steam is open on this PC you can play any other game meanwhile.
 - **Stays hidden with you.** If you are invisible in Steam, the boost is hidden from friends too.
 - **Keeps the PC awake** while boosting. You can turn that off.

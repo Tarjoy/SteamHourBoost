@@ -26,6 +26,7 @@ export function render(root) {
     flag('pauseInGame', 'pause_in_game', 'pause_in_game_desc'),
     flag('autoResume', 'auto_resume', 'auto_resume_desc'),
     flag('keepAwake', 'keep_awake', 'keep_awake_desc'),
+    flag('notify', 'notify', 'notify_desc'),
     flag('closeToTray', 'tray', 'tray_desc'),
     h('h2', t('updates')),
     flag('checkUpdates', 'check_updates', 'check_updates_desc'),

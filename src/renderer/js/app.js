@@ -10,11 +10,12 @@ import * as library from './views/library.js';
 import * as connect from './views/connect.js';
 import * as boost from './views/boost.js';
 import * as cards from './views/cards.js';
+import * as stats from './views/stats.js';
 import * as guide from './views/guide.js';
 import * as settings from './views/settings.js';
 
-const NAV = ['home', 'library', 'boost', 'cards', 'guide'];
-const PAGES = { home, library, boost, cards, guide, settings };
+const NAV = ['home', 'library', 'boost', 'cards', 'stats', 'guide'];
+const PAGES = { home, library, boost, cards, stats, guide, settings };
 const QR_FLOW = ['connecting', 'qr_waiting', 'qr_confirm'];
 let shown = '', drawn = '', locale = 'en', lastEvent = 0;
 
@@ -34,6 +35,7 @@ function signature(name) {
   if (name === 'home') return JSON.stringify([...base, s.session.status, s.session.active, s.session.status === 'idle' && [s.selected, s.lists, s.connection.status]]);
   if (name === 'boost') return JSON.stringify([...base, s.selected, s.session.status, s.session.active, s.session.seen, s.session.stopAt, s.lists, s.events[0]?.at, s.settings.stopAfter]);
   if (name === 'cards') return JSON.stringify([...base, s.connection.mode, s.connection.steamId, s.connection.mode === 'qr' ? '' : s.session.status]);
+  if (name === 'stats') return JSON.stringify([name, document.documentElement.lang, s.connection.steamId]);
   if (name === 'settings') return JSON.stringify([...base, s.settings, s.savedLogin]);
   return JSON.stringify(base);
 }
@@ -149,6 +151,23 @@ function updateNotice() {
   link.onclick = open;
 }
 
+/** Windows notifications: cards that dropped, and sessions that ended by themselves. Never for the user's own Stop. */
+const ENDS = { cards_finished: 'n_done', cards_waiting: 'n_end', stopped_timer: 'n_time', stopped_error: 'n_end' };
+let drops = [], dropTimer = 0;
+function announce(news) {
+  if (!store.state.settings.notify) return;
+  for (const event of news) {
+    if (event.code === 'card_dropped') { drops.push(event.data); clearTimeout(dropTimer); dropTimer = setTimeout(tellDrops, 400); }
+    else if (ENDS[event.code]) act('notify', { title: t(ENDS[event.code]), body: eventText(event) });
+  }
+}
+/** Cards found in the same look at the badge pages come as one notification. */
+function tellDrops() {
+  const found = drops, n = found.reduce((sum, d) => sum + d.cards, 0);
+  drops = [];
+  act('notify', { id: found[0].id, title: n > 1 ? t('n_cards', { n: num(n) }) : t('n_card'), body: t('n_left', { names: found.slice(0, 3).map(d => d.names[0]).join(', ') + (found.length > 3 ? ' +' + (found.length - 3) : ''), left: num(found.reduce((sum, d) => sum + d.left, 0)) }) });
+}
+
 const dark = matchMedia('(prefers-color-scheme: dark)');
 dark.addEventListener('change', () => { if (store.state) { preferences(); render(); } });
 let applied = '';
@@ -170,6 +189,7 @@ function receive(state) {
   const news = state.events.filter(e => e.id > lastEvent).reverse();
   if (state.events[0]) lastEvent = state.events[0].id;
   if (previous) for (const e of news) if (['paused_game', 'card_dropped', 'cards_finished', 'cards_waiting', 'stopped_timer', 'stopped_error', 'connection_lost', 'reconnected', 'now_hidden', 'credited', 'auto_replied', 'reply_failed', 'card_gave_up', 'steam_closed', 'account_changed', 'logged_elsewhere'].includes(e.code)) toast(eventText(e), e.kind === 'error');
+  if (previous) announce(news);
   const grey = previous && news.find(e => e.code === 'not_installed');
   if (grey) greenNote(grey.data.names.join(', ') + (grey.data.count > grey.data.names.length ? ' +' + (grey.data.count - grey.data.names.length) : ''));
   if (previous && previous.connection.status !== state.connection.status && QR_FLOW.includes(state.connection.status) && !QR_FLOW.includes(previous.connection.status) && store.view !== 'cards') store.view = store.view === 'settings' ? 'settings' : store.view;

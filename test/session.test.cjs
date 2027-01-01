@@ -394,3 +394,12 @@ test('credited minutes add up per account and survive a restart', () => {
   store.addCredited(ID, 5); store.addCredited(ID, 7); store.addCredited('nope', 9); store.addCredited(ID, -3);
   assert.deepEqual([new Store(file).credited(ID), store.credited('76561198000000002')], [12, 0]);
 });
+
+test('history: running time per game and day, no sleep, no pause, cards with their price, per account, survives a restart', async () => {
+  const { History, dayOf } = require('../src/main/history.cjs'), file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shb-h-')), 'h.json'), at = new Date(2027, 0, 1, 12).getTime(), other = '76561198000000002';
+  const history = new History(file); history.addTime(ID, [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], 60, at); history.addCards(ID, { id: 1, name: 'A' }, 2, .1, at); history.addCards(ID, { id: 1, name: 'A' }, 0, .1, at); history.addTime('', [{ id: 1, name: 'A' }], 60, at);
+  const day = new History(file).days(ID)[dayOf(at)]; assert.deepEqual(day, { clock: 60, worth: .2, games: { 1: { name: 'A', seconds: 60, cards: 2 }, 2: { name: 'B', seconds: 60, cards: 0 } } }); assert.deepEqual(history.days(other), {}); assert.equal(dayOf(at), '2027-01-01');
+  fs.writeFileSync(file, '{"76561198000000001":{"2027-01-01":5,"x":{"games":{}}}}'); assert.deepEqual(new History(file).days(ID), {}, 'damaged entries are left out');
+  let now = at; const booked = [], c = new Controller({ store: { settings: {} }, clock: () => now, history: { addTime: (_id, games, seconds) => booked.push([games.length, seconds]) } });
+  c.connection.steamId = ID; c.session = { ...c.session, status: 'running', active: [1, 2] }; c.bookedAt = now; now += 60000; c.book(); now += 8 * 3600e3; c.book(); c.session.status = 'paused'; now += 60000; c.book(); assert.deepEqual(booked, [[2, 60], [2, 120]]);
+});

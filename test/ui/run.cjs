@@ -44,12 +44,14 @@ class Link extends EventEmitter {
   async badges() { return real.slice(0, 14).map(([id, name], i) => ({ id, name, remaining: Link.drops?.[id] ?? [3, 1, 0, 5, 2, 0, 4][i % 7], collected: i % 5, total: 5 + (i % 6), hours: i * 1.7 })); }
 }
 const store = new Store(path.join(profile, 'settings.json'));
+const { History } = require('../../src/main/history.cjs'), history = new History(path.join(profile, 'history.json')), notices = [];
+for (let ago = 75; ago >= 0; ago--) { if (ago % 6 === 4) continue; const time = Date.now() - ago * 864e5, games = real.slice(0, 2 + (ago * 7) % 9).map(([id, name]) => ({ id, name })); history.addTime(ID, games, 2400 + (ago * 3571) % 9000, time); if (ago % 3 === 0) history.addCards(ID, games[ago % games.length], 1 + ago % 4, .09, time); }
 store.set({ autoConnect: false, language: 'en' });
 let persona = 7;
 const client = { status: async () => ({ alive: true, accountId: Number(BigInt(ID) - 76561197960265728n), persona, runningApp: 0 }), close() {} };
 
 require('../../src/main/app.cjs').boot({
-  store, client, updateFetch: async () => { if (!Link.latest) throw Error('offline'); return Response.json({ tag_name: Link.latest }); }, controller: { makeLocal: () => new Link('local'), makeQr: () => new Link('qr'), setClientHidden: async () => { persona = 7; }, fetchAvatar: async () => null, prices: { get: id => ({ 400: .12, 391540: .15, 1145360: .06, 105600: .07, 413150: .09, 730: .31 })[id] ?? .05, load: async () => {} }, runLog: { mark: async () => {}, read: async () => new Map(items.slice(0, 40).map(i => [i.id, i.id !== Link.dropped])) } },
+  store, client, updateFetch: async () => { if (!Link.latest) throw Error('offline'); return Response.json({ tag_name: Link.latest }); }, notify: notice => notices.push(notice), controller: { history, makeLocal: () => new Link('local'), makeQr: () => new Link('qr'), setClientHidden: async () => { persona = 7; }, fetchAvatar: async () => null, prices: { get: id => ({ 400: .12, 391540: .15, 1145360: .06, 105600: .07, 413150: .09, 730: .31 })[id] ?? .05, load: async () => {} }, runLog: { mark: async () => {}, read: async () => new Map(items.slice(0, 40).map(i => [i.id, i.id !== Link.dropped])) } },
   ready: async ({ controller, window: win }) => {
     const errors = [];
     win.webContents.on('console-message', e => { if (e.level === 'error' && !e.message.includes('404')) errors.push(e.message); });
@@ -136,6 +138,13 @@ require('../../src/main/app.cjs').boot({
       await click('Home', '#nav'); await until("$('.reply .switch')&&!$('.reply .switch').disabled", 'reply box'); await js("$('.reply .switch').click()"); await until("$('.reply.on')", 'on'); assert.equal(store.settings.autoReplyText.length > 5, true, 'starts with an example');
       await js("const i=$('.reply input');i.value='Brb';i.dispatchEvent(new Event('change'))"); await wait(80); assert.equal(store.settings.autoReplyText, 'Brb'); await js("$('.reply .switch').click()"); await until("!$('.reply.on')", 'off'); await controller.updateSettings({ autoReplyText: '' });
     });
+    await step('stats: week, month, all, past weeks; notifications only for what happens by itself', async () => {
+      await click('Stats', '#nav'); await until("$('.chart')", 'charts'); assert.equal(await js("return $$('.chart')[0].querySelectorAll('.col').length"), 7); await js("$('.col.now').dispatchEvent(new Event('pointerenter'))"); assert.equal(await js("return $('.tip').hidden"), false); await shot('50-stats-week');
+      const range = await js("return $('.pager b').textContent"); await js("$('.pager button').click()"); assert.notEqual(await js("return $('.pager b').textContent"), range); await click('This month', '.seg'); assert.ok(await js("return $$('.chart')[0].querySelectorAll('.col').length") >= 28); await shot('51-stats-month'); await click('All', '.seg'); assert.equal(await js("return $$('.chart')[1].querySelectorAll('.col').length"), 12); await shot('52-stats-all');
+      await controller.updateSettings({ theme: 'candy', mode: 'light' }); await click('This week', '.seg'); await shot('53-stats-light'); await controller.updateSettings({ theme: 'aurora', mode: 'dark' });
+      assert.ok(notices.some(n => /new card/.test(n.title) && /Counter-Strike 2/.test(n.body)), 'a dropped card is announced'); assert.ok(notices.some(n => /All cards/.test(n.title)));
+      const before = notices.length; await controller.start([400]); await controller.stop(); await wait(500); assert.equal(notices.length, before, 'silent when the user stops'); await controller.start([400]); await controller.stop('stopped_timer'); await wait(200); assert.equal(notices.length, before + 1);
+    });
     const owned = items.filter(i => i.access !== 'unverified');
     await step('home: covers with 1, 6, 12 and 32 games, idle and running, in dark and light', async () => {
       await click('Home', '#nav');
@@ -153,7 +162,7 @@ require('../../src/main/app.cjs').boot({
         await controller.updateSettings({ language, theme: 'aurora', mode: 'dark' }); controller.select(items.slice(0, 8).map(i => i.id)); await wait(3000);
         await go(1); await wait(500); await shot('doc-' + language + '-library'); Link.drops = {}; await controller.refreshCards(); await controller.startCards({ ids: [413150, 105600, 1145360, 391540, 220, 400], mode: 'together' }); Link.drops = { 413150: 0 }; controller.cards.nextCheck -= 240000; await go(3); await wait(900); await shot('doc-' + language + '-cards'); await controller.stop();
         await controller.start(items.slice(0, 8).map(i => i.id)); controller.session.startedAt -= 5047000; controller.changed(); await go(0); await wait(300); await js("$$('.playing .row')[7].click()"); await wait(1600); assert.equal(await js("return $('.title').textContent"), 'Terraria', 'a click brings the game to the front'); await shot('doc-' + language + '-home');
-        await go(2); await wait(400); await shot('doc-' + language + '-hourboost'); await controller.stop(); await js(`$('#settings-button').click()`); await wait(300); await shot('doc-' + language + '-themes');
+        await go(2); await wait(400); await shot('doc-' + language + '-hourboost'); await go(4); await wait(300); await js("$$('.seg button')[1].click();$('.pager button').click()"); await shot('doc-' + language + '-stats'); await controller.stop(); await js(`$('#settings-button').click()`); await wait(300); await shot('doc-' + language + '-themes');
       }
       await controller.updateSettings({ language: 'en' }); await click('Home', '#nav');
     });
@@ -162,8 +171,8 @@ require('../../src/main/app.cjs').boot({
       const bad = [];
       for (const language of ['tr', 'en', 'de', 'fr', 'es', 'pt', 'ru', 'zh', 'ja']) {
         await controller.updateSettings({ language });
-        for (let i = 0; i < 6; i++) {
-          await js(i < 5 ? `$$('#nav button')[${i}].click()` : `$('#settings-button').click()`); await wait(40);
+        for (let i = 0; i < 7; i++) {
+          await js(i < 6 ? `$$('#nav button')[${i}].click()` : `$('#settings-button').click()`); await wait(40);
           const odd = await js("const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),out=[];while(w.nextNode())if(/\\b(false|undefined|null|NaN)\\b/.test(w.currentNode.data))out.push(w.currentNode.data);return out"); if (odd.length) bad.push(language + i + ' stray text ' + odd.join());
           const over = await js(`const out=[];if(document.documentElement.scrollWidth>innerWidth)out.push('page');for(const n of $$('button,.toolbar,.dock,.titlebar,.statusbar,.scroll,.tr,.opt,.list')){if(!n.offsetParent&&n.tagName!=='BUTTON')continue;const r=n.getBoundingClientRect();if(r.width&&(r.right>innerWidth+1||(n.matches('button:not(.tile,.choice,.theme,.account)')&&n.scrollWidth>n.clientWidth+2)||(n.matches('.toolbar,.scroll,.tr,.dock,.titlebar')&&n.scrollWidth>n.clientWidth+1)))out.push(n.className+':'+n.textContent.slice(0,30))}return out`);
           if (over.length) bad.push(language + i + ' ' + over.join(' | '));

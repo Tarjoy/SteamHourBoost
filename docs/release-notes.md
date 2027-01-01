@@ -1,5 +1,10 @@
 **English**
 
+- **New Stats page:** hours boosted, cards dropped and their value for this week, this month or the last year, day by day, with your most boosted games. Recording starts with this version and stays on your PC.
+- **Windows notifications** when a card drops or a session ends by itself. Never when you stop it yourself. Can be turned off in Settings.
+
+From 1.3.0:
+
 - **24 themes, all new.** Brighter dark themes, softer light ones, each with its own two colours.
 - **CardBoost redesigned.** Your cards lie on a table and turn over when they really drop. Every game has its own page with the cards left and the set in large, bold type.
 - **Card prices work on every Windows language.** On a Windows that is not in English no price was ever shown. Prices only appear when there is one.
@@ -12,6 +17,11 @@ Cards, prices aside, were tested with stand-in Steam data, not with a real accou
 Download the zip, extract it, open `SteamHourBoost.exe`. Steps: [README](https://github.com/Tarjoy/SteamHourBoost#install)
 
 **Türkçe**
+
+- **Yeni İstatistik sayfası:** Bu hafta, bu ay veya son bir yılda kasılan saatler, düşen kartlar ve değerleri, gün gün grafikle. En çok kasılan oyunların da burada. Kayıt bu sürümle başlar ve bilgisayarında kalır.
+- **Windows bildirimi:** Kart düşünce veya oturum kendiliğinden bitince haber verir. Sen durdurursan gelmez. Ayarlar'dan kapatılabilir.
+
+1.3.0 ile gelenler:
 
 - **24 tema, hepsi yeni.** Koyu temalar daha aydınlık, beyazlar daha yumuşak, her birinin kendi iki rengi var.
 - **CardBoost baştan tasarlandı.** Kartların masada durur, gerçekten düşünce açılır. Her oyunun kalan kartı ve seti büyük, kalın yazıyla görünür.

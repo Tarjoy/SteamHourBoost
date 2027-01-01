@@ -11,6 +11,8 @@ const noConnection = () => ({ mode: null, status: 'disconnected', error: null, s
 const noCards = () => ({ status: 'idle', error: null, games: [], updatedAt: null, progress: null, queue: [], current: [], start: {}, base: {}, phase: null, nextCheck: null });
 /** One automatic answer per friend in this time, and none to someone the user is talking to. */
 const REPLY_GAP = 30 * 60000;
+/** Running time is written down this often. A longer gap means the PC was asleep, and sleep is not counted. */
+const BOOK_EVERY = 60000;
 
 function normalizeIds(ids) {
   if (!Array.isArray(ids)) throw new AppError('generic');
@@ -21,9 +23,9 @@ function normalizeIds(ids) {
 }
 
 class Controller extends EventEmitter {
-  constructor({ store, makeLocal, makeQr, client, steamRoot, setClientHidden, tokens, fetchAvatar, playtimes = async () => new Map(), runLog = null, prices = null, clock = Date.now, hideTimeout = 8000, creditWait = 3000, watchMs = 3000 }) {
+  constructor({ store, makeLocal, makeQr, client, steamRoot, setClientHidden, tokens, fetchAvatar, playtimes = async () => new Map(), runLog = null, prices = null, history = null, clock = Date.now, hideTimeout = 8000, creditWait = 3000, watchMs = 3000 }) {
     super();
-    Object.assign(this, { store, makeLocal, makeQr, client, steamRoot, setClientHidden, tokens, fetchAvatar, playtimes, runLog, prices, clock, hideTimeout, creditWait, watchMs });
+    Object.assign(this, { store, makeLocal, makeQr, client, steamRoot, setClientHidden, tokens, fetchAvatar, playtimes, runLog, prices, history, clock, hideTimeout, creditWait, watchMs });
     this.connection = noConnection();
     this.library = [];
     this.byId = new Map();
@@ -47,7 +49,7 @@ class Controller extends EventEmitter {
       connection: { ...this.connection, blocked: this.blocked() }, revision: this.revision, selected: this.selected,
       session: { ...this.session, elapsed: this.elapsed(), now: this.clock() },
       cards: { ...this.cards, games: this.cards.games.map(g => ({ ...g, price: settings.cardPrices ? this.prices?.get(g.id) ?? null : null })), priority: this.store.priority(steamId), skipped: this.store.skipped(steamId) },
-      replies: this.replies,
+      replies: this.replies, history: this.history?.revision ?? 0,
       visibility: this.visibility, settings: { ...settings }, lists: this.store.lists(steamId), credited: this.store.credited(steamId),
       savedLogin: Boolean(this.tokens?.has()), events: this.events
     };
@@ -149,7 +151,7 @@ class Controller extends EventEmitter {
     this.library = []; this.byId = new Map(); this.selected = []; this.cards = noCards(); this.avatarData = null; this.visibility = 'unknown';
     if (had) { this.revision++; this.emit('library'); }
   }
-  halt() { clearInterval(this.cardTimer); clearInterval(this.watchTimer); clearTimeout(this.stopTimer); this.session = idle(); }
+  halt() { this.book(); clearInterval(this.bookTimer); clearInterval(this.cardTimer); clearInterval(this.watchTimer); clearTimeout(this.stopTimer); this.session = idle(); }
   drop() { this.halt(); this.link?.close(); this.link = null; this.clearAccount(); this.connection = noConnection(); }
 
   async disconnect({ forget = false } = {}) {
@@ -228,6 +230,20 @@ class Controller extends EventEmitter {
     this.changed();
   }
 
+  /* ---------- day by day ---------- */
+  book() {
+    const { session } = this, now = this.clock(), from = this.bookedAt;
+    if (session.status !== 'running' || !from) return;
+    this.bookedAt = now;
+    const seconds = Math.min(2 * BOOK_EVERY, now - from) / 1000, names = this.names(session.active);
+    this.history?.addTime(this.connection.steamId, session.active.map((id, i) => ({ id, name: names[i] })), seconds, now);
+  }
+  armBook() {
+    clearInterval(this.bookTimer);
+    this.bookedAt = this.clock();
+    if (this.history) this.bookTimer = setInterval(() => { this.book(); this.changed(); }, BOOK_EVERY);
+  }
+
   /* ---------- session ---------- */
   select(ids) {
     const next = normalizeIds(ids);
@@ -272,6 +288,7 @@ class Controller extends EventEmitter {
     this.credit = { link, before };
     // Seconds on the session clock when each game joined, so a game added later shows its own time.
     const since = Object.fromEntries(active.map(id => [id, old.kind === kind ? old.since[id] ?? elapsed : 0]));
+    this.book();
     const session = this.session = { ...idle(), kind, status: 'starting', active, since, elapsed };
     this.changed();
     try {
@@ -286,6 +303,7 @@ class Controller extends EventEmitter {
     }
     if (this.session !== session) return;
     Object.assign(session, { status: 'running', startedAt: this.clock() });
+    this.armBook();
     this.armStop();
     this.armCards();
     this.watch(link);
@@ -321,6 +339,8 @@ class Controller extends EventEmitter {
   }
 
   suspend(reason) {
+    this.book();
+    clearInterval(this.bookTimer);
     clearTimeout(this.stopTimer);
     clearInterval(this.cardTimer);
     clearInterval(this.watchTimer);
@@ -449,9 +469,14 @@ class Controller extends EventEmitter {
       const found = await link.badges((page, pages) => { if (this.cards === cards) this.patch('cards', { progress: { page, pages } }); });
       if (this.cards !== cards) return;
       const games = found.map(g => ({ ...g, name: this.byId.get(g.id)?.name || g.name }));
+      const before = new Map(cards.games.map(g => [g.id, g.remaining]));
       const dropped = games.filter(g => { const old = cards.games.find(o => o.id === g.id); return old && old.remaining > g.remaining; });
       this.patch('cards', { status: 'ready', error: null, games, updatedAt: this.clock(), progress: null });
-      for (const game of dropped) this.log('card_dropped', 'success', { names: [game.name], left: game.remaining });
+      for (const game of dropped) {
+        const count = cards.games.length ? before.get(game.id) - game.remaining : 0;
+        this.history?.addCards(this.connection.steamId, game, count, this.prices?.get(game.id), this.clock());
+        this.log('card_dropped', 'success', { id: game.id, names: [game.name], left: game.remaining, cards: count });
+      }
       this.loadPrices();
       await this.advanceCards();
     } catch (error) {

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, net, powerSaveBlocker, protocol, safeStorage, session, shell, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, nativeTheme, net, powerSaveBlocker, protocol, safeStorage, session, shell, utilityProcess } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const QRCode = require('qrcode');
@@ -15,6 +15,7 @@ const files = require('./steam-files.cjs');
 const appinfo = require('./appinfo.cjs');
 const { RunLog } = require('./run-log.cjs');
 const updates = require('./updates.cjs');
+const { History } = require('./history.cjs');
 const { PriceBook } = require('./prices.cjs');
 const { version } = require('../../package.json');
 
@@ -89,6 +90,7 @@ function boot(overrides = {}) {
   const controller = new Controller({
     store, client, tokens, fetchAvatar, steamRoot: files.steamRoot,
     makeLocal,
+    history: new History(path.join(userData, 'history.json')),
     prices: new PriceBook({ file: path.join(userData, 'prices.json'), fetch }),
     runLog: new RunLog(async () => path.join(await files.steamRoot(), 'logs', 'gameprocess_log.txt')),
     playtimes: async steamId => files.localPlaytimes(await files.steamRoot(), files.toAccountId(steamId)),
@@ -161,6 +163,23 @@ function boot(overrides = {}) {
   }
   const autoUpdateCheck = () => { if (store.settings.checkUpdates) checkUpdate().catch(() => {}); };
 
+  /** A Windows notification, only while the window is not the one in use: then the page itself says it. */
+  const notices = new Set();
+  const inUse = () => Boolean(win) && win.isVisible() && !win.isMinimized() && win.isFocused(); // a minimized window can still count as focused
+  async function notify({ title, body, id } = {}) {
+    if (!store.settings.notify || inUse() && !overrides.notify) return;
+    const text = { title: String(title).slice(0, 100), body: String(body).slice(0, 300) };
+    if (overrides.notify) return overrides.notify(text);
+    if (!Notification.isSupported()) return;
+    const cover = isAppId(id) ? await images.get(id).catch(() => null) : null, picture = cover && nativeImage.createFromBuffer(cover.data);
+    const notice = new Notification({ ...text, icon: picture && !picture.isEmpty() ? picture : path.join(ASSETS, 'icon.ico') }), done = () => notices.delete(notice);
+    notices.add(notice); // kept, or a click on it could get lost
+    notice.on('click', () => { show(); done(); });
+    notice.on('close', done);
+    notice.on('failed', done);
+    notice.show();
+  }
+
   const windowState = () => ({ maximized: Boolean(win?.isMaximized()) });
   const steamId = () => controller.connection.steamId;
   const api = {
@@ -180,6 +199,8 @@ function boot(overrides = {}) {
     cardsRefresh: () => controller.refreshCards(),
     cardsStart: options => controller.startCards(options),
     cardsMark: (kind, id) => { store.toggleMark(kind, steamId(), id); controller.changed(); },
+    stats: () => controller.history?.days(steamId()) ?? {},
+    notify,
     clearImages: () => images.clear(),
     openStore: id => { if (!isAppId(id)) throw new AppError('invalid_appid'); return shell.openExternal('https://store.steampowered.com/app/' + id); },
     openLink: name => {

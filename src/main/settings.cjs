@@ -27,6 +27,7 @@ const SCHEMA = {
   closeToTray: [false, bool],
   keepAwake: [true, bool],
   checkUpdates: [true, bool],
+  notify: [true, bool],
   updateSeen: ['', value => typeof value === 'string' && /^(\d{1,6}\.\d{1,6}\.\d{1,6})?$/.test(value)],
   stopAfter: [0, oneOf(0, 60, 120, 240, 480, 720, 1440)],
   cardCheck: [10, oneOf(5, 10, 15, 30)],

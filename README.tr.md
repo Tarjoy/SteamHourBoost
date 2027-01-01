@@ -65,6 +65,11 @@ Hangi oyunlarda düşecek kart kaldığını kendi Steam rozet sayfandan okur ve
 
 ![CardBoost](docs/tr/cards.png)
 
+### İstatistik
+Bu hafta, bu ay veya son bir yılda kasılan saatler, düşen kartlar ve en çok kasılan oyunlar. Kaydı uygulama senin bilgisayarında tutar, 1.4.0 sürümüyle başlar.
+
+![İstatistik](docs/tr/stats.png)
+
 ### Temalar ve diller
 24 tema. Her biri koyu ve beyaz, istersen Windows'a uyar. Dokuz dil: Türkçe, English, Deutsch, Français, Español, Português, Русский, 中文, 日本語.
 
@@ -74,6 +79,7 @@ Hangi oyunlarda düşecek kart kaldığını kendi Steam rozet sayfandan okur ve
 Ana sayfada kendi metnini yaz ve aç. Oturum sürerken sana yazan arkadaşların bu yanıtı alır: 30 dakikada en fazla bir kez, sen o kişiyle yazışıyorsan hiç. Kapalı gelir.
 
 ### Ayrıca
+- **Windows bildirimi:** Kart düşünce veya oturum kendiliğinden bitince haber verir. Sen durdurursan gelmez. Ayarlar'dan kapatılabilir.
 - **Çalışırken oyna.** Steam bu bilgisayarda açıksa bu sırada başka bir oyun oynayabilirsin.
 - **Seninle birlikte gizlenir.** Steam'de görünmezsen arkadaşların boost'u da görmez.
 - **Bilgisayarı uyanık tutar.** İstersen kapatabilirsin.
